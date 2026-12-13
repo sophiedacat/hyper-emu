@@ -92,7 +92,7 @@ def main() -> int:
     header_path = Path(sys.argv[1]).resolve()
     live_path = Path(sys.argv[2]).resolve()
     hpp = header_path.read_text(encoding="utf-8")
-    source_path = project_root / "src" / "profile" / "profile.cxx"
+    source_path = project_root / "src" / "emu" / "profile" / "profile.cxx"
     cpp = source_path.read_text(encoding="utf-8")
 
     s, b, u = str_consts(hpp), bool_consts(hpp), u32_consts(hpp)
@@ -192,7 +192,7 @@ def main() -> int:
         "rules": rules,
     }
 
-    emit_cxx(data, project_root / "src" / "offsets" / "offsets.hxx", project_root / "src" / "profile" / "profile.hxx", source_path, project_root / "res" / "version.rc")
+    emit_cxx(data, project_root / "src" / "emu" / "offsets" / "offsets.hxx", project_root / "src" / "emu" / "profile" / "profile.hxx", source_path, project_root / "res" / "version.rc")
 
     print(f"hpp: {s['client_build']}  imports={len(imports)} rules={len(rules)}")
     print(f"live: image_size={hx(u['image_size'])} entry={hx(u['original_entry'])} "

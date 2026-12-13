@@ -1,0 +1,35 @@
+BasedOnStyle: LLVM
+
+IndentWidth: 4
+TabWidth: 4
+UseTab: Always
+ColumnLimit: 160
+
+NamespaceIndentation: All
+
+SeparateDefinitionBlocks: Always
+
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+
+PointerAlignment: Left
+DerivePointerAlignment: false
+
+SortIncludes: false
+
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: true
+
+BraceWrapping:
+  AfterFunction: true
+  AfterClass: true
+  AfterStruct: true
+  AfterNamespace: true
+  BeforeElse: true
+  BeforeCatch: true
+
+FixNamespaceComments: false
