@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import shutil
+import subprocess
 import struct
 import sys
 from pathlib import Path
@@ -548,6 +550,12 @@ def emit_cxx(data: dict, offsets_path: Path, out_hxx: Path, out_cxx: Path, rc_pa
     out_hxx.parent.mkdir(parents=True, exist_ok=True)
     out_hxx.write_text("\n".join(hxx_lines), encoding="utf-8")
     out_cxx.write_text("\n".join(cxx_lines), encoding="utf-8")
+    formatter = shutil.which("clang-format")
+    style_path = Path(__file__).resolve().parent.parent / ".clang-format"
+    if formatter and style_path.is_file():
+        subprocess.run([formatter, f"--style=file:{style_path}", "-i", str(offsets_path), str(out_hxx), str(out_cxx)], check=True)
+    elif style_path.is_file():
+        print("warning: clang-format not found; generated files were not formatted", file=sys.stderr)
     build_ver = dict(data["str_consts"]).get("client_build")
     if rc_path.is_file() and build_ver:
         rc_text = rc_path.read_text(encoding="utf-8")
@@ -927,9 +935,9 @@ def main() -> int:
     else:
         data = parse_hyperion_hpp(src_path.read_text(encoding="utf-8"), args.exe, args.live)
 
-    offsets_path = project_root / "src" / "offsets" / "offsets.hxx"
-    out_hxx = project_root / "src" / "profile" / "profile.hxx"
-    out_cxx = project_root / "src" / "profile" / "profile.cxx"
+    offsets_path = project_root / "src" / "emu" / "offsets" / "offsets.hxx"
+    out_hxx = project_root / "src" / "emu" / "profile" / "profile.hxx"
+    out_cxx = project_root / "src" / "emu" / "profile" / "profile.cxx"
     rc_path = project_root / "res" / "version.rc"
     emit_cxx(data, offsets_path, out_hxx, out_cxx, rc_path)
     print(f"generated {offsets_path} {out_hxx} and {out_cxx} ({len(data['imports'])} imports, {len(data['rules'])} rules)")

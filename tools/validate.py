@@ -7,23 +7,22 @@ import struct
 import sys
 from pathlib import Path
 
-import zstandard as zstd
 
 
 def parse_profile(hpp_text: str) -> dict[str, str]:
     vals: dict[str, str] = {}
-    for k, v in re.findall(r'inline constexpr const char\* (\w+) = "([^"]*)";', hpp_text):
+    for k, v in re.findall(r'inline\s+constexpr\s+const\s+char\s*\*\s*(\w+)\s*=\s*"([^"]*)"\s*;', hpp_text):
         vals[k] = v
-    for k, v in re.findall(r"inline constexpr uint32_t (\w+) = (0x[0-9A-Fa-f]+|\d+);", hpp_text):
+    for k, v in re.findall(r"inline\s+constexpr\s+uint32_t\s+(\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*;", hpp_text):
         vals[k] = v
     return vals
 
 
 def main() -> int:
     project_root = Path(__file__).resolve().parent.parent
-    offsets_path = project_root / "src" / "offsets" / "offsets.hxx"
-    header_path = project_root / "src" / "profile" / "profile.hxx"
-    source_path = project_root / "src" / "profile" / "profile.cxx"
+    offsets_path = project_root / "src" / "emu" / "offsets" / "offsets.hxx"
+    header_path = project_root / "src" / "emu" / "profile" / "profile.hxx"
+    source_path = project_root / "src" / "emu" / "profile" / "profile.cxx"
     zst_path = project_root / "assets" / "payload.zst"
     rc_path = project_root / "res" / "version.rc"
     dll_path = project_root / "build" / "RobloxPlayerBeta.dll"
@@ -62,6 +61,8 @@ def main() -> int:
             fail(f"version.rc missing client_build {prof['client_build']}")
 
     if zst_path.is_file():
+        import zstandard as zstd
+
         dctx = zstd.ZstdDecompressor()
         raw = dctx.decompress(zst_path.read_bytes(), max_output_size=payload_size + 1024)
         if len(raw) == payload_size:
