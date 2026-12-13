@@ -1,10 +1,10 @@
-#include "hwid.hpp"
-#include "config.hpp"
-#include "detlog.hpp"
-#include "offsets.hxx"
-#include "state.hpp"
-#include "util.hpp"
-#include "win.hpp"
+#include "hwid.hxx"
+#include "config/config.hxx"
+#include "detlog/detlog.hxx"
+#include "offsets/offsets.hxx"
+#include "state/state.hxx"
+#include "util/util.hxx"
+#include "win/win.hxx"
 
 #include <algorithm>
 #include <atomic>

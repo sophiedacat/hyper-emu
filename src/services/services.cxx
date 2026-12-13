@@ -1,8 +1,8 @@
-#include "services.hpp"
-#include "detlog.hpp"
-#include "offsets.hxx"
-#include "profile.hpp"
-#include "state.hpp"
+#include "services.hxx"
+#include "detlog/detlog.hxx"
+#include "offsets/offsets.hxx"
+#include "profile/profile.hxx"
+#include "state/state.hxx"
 
 #include <algorithm>
 #include <atomic>

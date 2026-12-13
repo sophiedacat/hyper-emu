@@ -13,13 +13,13 @@ max_traps = 16
 
 
 def main() -> int:
-    cpp_root = Path(__file__).resolve().parent.parent
+    project_root = Path(__file__).resolve().parent.parent
     if len(sys.argv) < 2:
         print(f"usage: {sys.argv[0]} <decrypted.exe|payload.bin> [out.zst] [--level 19]", file=sys.stderr)
         return 1
 
     src = Path(sys.argv[1]).resolve()
-    dst = Path(sys.argv[2]).resolve() if len(sys.argv) >= 3 and not sys.argv[2].startswith("--") else (cpp_root / "assets" / "payload.zst")
+    dst = Path(sys.argv[2]).resolve() if len(sys.argv) >= 3 and not sys.argv[2].startswith("--") else (project_root / "assets" / "payload.zst")
     level = 19
     if "--level" in sys.argv:
         idx = sys.argv.index("--level")

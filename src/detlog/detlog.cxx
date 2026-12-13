@@ -1,11 +1,11 @@
-#include "detlog.hpp"
-#include "config.hpp"
-#include "offsets.hxx"
-#include "profile.hpp"
-#include "services.hpp"
-#include "state.hpp"
-#include "violation.hpp"
-#include "win.hpp"
+#include "detlog.hxx"
+#include "config/config.hxx"
+#include "offsets/offsets.hxx"
+#include "profile/profile.hxx"
+#include "services/services.hxx"
+#include "state/state.hxx"
+#include "violation/violation.hxx"
+#include "win/win.hxx"
 
 #include <algorithm>
 #include <atomic>

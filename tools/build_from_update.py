@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_profile_cpp import emit_cpp, parse_pe
+from gen_profile_cxx import emit_cxx, parse_pe
 
-cpp_root = Path(__file__).resolve().parent.parent
+project_root = Path(__file__).resolve().parent.parent
 
 
 def u32_consts(text: str) -> dict[str, int]:
@@ -57,13 +57,13 @@ def services_hpp(text: str) -> list[tuple[int, int, int, int, int]]:
             re.findall(r"\{(-?\d+),(0x[0-9A-Fa-f]+),(\d+),(\d+),(\d+)\}", m.group(1))]
 
 
-def imports_cpp(text: str) -> list[tuple[str, str, str]]:
+def imports_cxx(text: str) -> list[tuple[str, str, str]]:
     m = re.search(r"const import imports\[import_count\]\s*=\s*\{(.*?)\};", text, re.S)
     rows = re.findall(r'\{\s*"([^"]+)",\s*"([^"]+)",\s*(0x[0-9A-Fa-f]+)\s*\}', m.group(1))
     return [(mod, sym, f"0x{int(r, 16):08X}") for mod, sym, r in rows]
 
 
-def rules_cpp(text: str):
+def rules_cxx(text: str):
     m = re.search(r"const rule rules\[rule_count\]\s*=\s*\{(.*?)\};", text, re.S)
     out = []
     for f, ret, rcx, req, svc, ok in re.findall(
@@ -73,7 +73,7 @@ def rules_cpp(text: str):
     return out
 
 
-def challenge_cpp(text: str, count: int = 128) -> list[str]:
+def challenge_cxx(text: str, count: int = 128) -> list[str]:
     m = re.search(r"const uint8_t challenge\[128\]\s*=\s*\{(.*?)\};", text, re.S)
     vals = [f"0x{int(v, 16):02X}" for v in re.findall(r"0x[0-9A-Fa-f]+", m.group(1))]
     if len(vals) != count:
@@ -89,16 +89,16 @@ def main() -> int:
     if len(sys.argv) < 3:
         print("usage: build_from_update.py <hyperion.hpp> <live exe>", file=sys.stderr)
         return 1
-    hpp_path = Path(sys.argv[1]).resolve()
+    header_path = Path(sys.argv[1]).resolve()
     live_path = Path(sys.argv[2]).resolve()
-    hpp = hpp_path.read_text(encoding="utf-8")
-    cpp_path = cpp_root / "src" / "profile.cpp"
-    cpp = cpp_path.read_text(encoding="utf-8")
+    hpp = header_path.read_text(encoding="utf-8")
+    source_path = project_root / "src" / "profile" / "profile.cxx"
+    cpp = source_path.read_text(encoding="utf-8")
 
     s, b, u = str_consts(hpp), bool_consts(hpp), u32_consts(hpp)
-    imports = imports_cpp(cpp)
-    rules = rules_cpp(cpp)
-    challenge = challenge_cpp(cpp)
+    imports = imports_cxx(cpp)
+    rules = rules_cxx(cpp)
+    challenge = challenge_cxx(cpp)
 
 
     svc = services_hpp(hpp)
@@ -192,7 +192,7 @@ def main() -> int:
         "rules": rules,
     }
 
-    emit_cpp(data, cpp_root / "include" / "offsets.hxx", cpp_root / "include" / "profile.hpp", cpp_path, cpp_root / "res" / "version.rc")
+    emit_cxx(data, project_root / "src" / "offsets" / "offsets.hxx", project_root / "src" / "profile" / "profile.hxx", source_path, project_root / "res" / "version.rc")
 
     print(f"hpp: {s['client_build']}  imports={len(imports)} rules={len(rules)}")
     print(f"live: image_size={hx(u['image_size'])} entry={hx(u['original_entry'])} "

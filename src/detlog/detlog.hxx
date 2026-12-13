@@ -1,6 +1,6 @@
 #pragma once
 
-#include "offsets.hxx"
+#include "offsets/offsets.hxx"
 
 #include <cstddef>
 #include <cstdint>

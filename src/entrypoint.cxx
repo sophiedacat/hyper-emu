@@ -1,11 +1,11 @@
-#include "config.hpp"
-#include "detlog.hpp"
-#include "hooks.hpp"
-#include "image.hpp"
-#include "init.hpp"
-#include "services.hpp"
-#include "state.hpp"
-#include "win.hpp"
+#include "config/config.hxx"
+#include "detlog/detlog.hxx"
+#include "hooks/hooks.hxx"
+#include "image/image.hxx"
+#include "init/init.hxx"
+#include "services/services.hxx"
+#include "state/state.hxx"
+#include "win/win.hxx"
 
 #include <cstdio>
 

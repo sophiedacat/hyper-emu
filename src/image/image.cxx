@@ -1,13 +1,13 @@
-#include "image.hpp"
-#include "config.hpp"
-#include "detlog.hpp"
-#include "probes.hpp"
-#include "offsets.hxx"
-#include "profile.hpp"
-#include "state.hpp"
-#include "util.hpp"
-#include "win.hpp"
-#include "zstd.hpp"
+#include "image.hxx"
+#include "config/config.hxx"
+#include "detlog/detlog.hxx"
+#include "probes/probes.hxx"
+#include "offsets/offsets.hxx"
+#include "profile/profile.hxx"
+#include "state/state.hxx"
+#include "util/util.hxx"
+#include "win/win.hxx"
+#include "zstd/zstd.hxx"
 
 #include <cstring>
 #include <mutex>
