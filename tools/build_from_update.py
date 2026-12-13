@@ -1,15 +1,4 @@
-#!/usr/bin/env python3
-"""Build include/profile.hpp from update/hyperion.hpp (Credoxy 3.6.1 dump).
 
-The shipped gen_profile_cpp.py only understands the old 4-TLS / `rules` /
-`challenge_constants` schema. The /update dump is a different schema (3 TLS,
-`kServices`, no challenge array) so that tool crashes. This one parses the
-3.6.1 dump directly, fills IMAGE_TIMESTAMP / TEXT_HEAD / TEXT_VSIZE from the
-live (packed) exe on disk, reuses the proven IMPORTS/RULES/CHALLENGE already
-in src/profile.cpp (identical build), and emits the C++ header.
-
-Usage: python tools/build_from_update.py <update/hyperion.hpp> <live exe>
-"""
 from __future__ import annotations
 
 import re
@@ -17,9 +6,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_profile_cpp import emit_cpp, parse_pe  # reuse the emitter + PE parser
+from gen_profile_cpp import emit_cpp, parse_pe
 
-CPP_ROOT = Path(__file__).resolve().parent.parent
+cpp_root = Path(__file__).resolve().parent.parent
 
 
 def u32_consts(text: str) -> dict[str, int]:
@@ -50,7 +39,7 @@ def tls_rvas(text: str) -> list[str]:
     if not m:
         raise RuntimeError("missing tls_rvas")
     vals = [f"0x{int(v, 16):08X}" for v in re.findall(r"0x[0-9A-Fa-f]+", m.group(1))]
-    while len(vals) < 4:            # C++ TLS_RVAS[4]; prep() skips rva==0
+    while len(vals) < 4:
         vals.append("0x00000000")
     return vals[:4]
 
@@ -69,26 +58,26 @@ def services_hpp(text: str) -> list[tuple[int, int, int, int, int]]:
 
 
 def imports_cpp(text: str) -> list[tuple[str, str, str]]:
-    m = re.search(r"const Import IMPORTS\[IMPORT_COUNT\]\s*=\s*\{(.*?)\};", text, re.S)
+    m = re.search(r"const import imports\[import_count\]\s*=\s*\{(.*?)\};", text, re.S)
     rows = re.findall(r'\{\s*"([^"]+)",\s*"([^"]+)",\s*(0x[0-9A-Fa-f]+)\s*\}', m.group(1))
     return [(mod, sym, f"0x{int(r, 16):08X}") for mod, sym, r in rows]
 
 
 def rules_cpp(text: str):
-    m = re.search(r"const Rule RULES\[RULE_COUNT\]\s*=\s*\{(.*?)\};", text, re.S)
+    m = re.search(r"const rule rules\[rule_count\]\s*=\s*\{(.*?)\};", text, re.S)
     out = []
     for f, ret, rcx, req, svc, ok in re.findall(
-            r"\{\s*(-?\d+),\s*(0x[0-9A-Fa-f]+),\s*(\d+),\s*(true|false),\s*Service::(\w+),\s*(0x[0-9A-Fa-f]+)\s*\}",
+            r"\{\s*(-?\d+),\s*(0x[0-9A-Fa-f]+),\s*(\d+),\s*(true|false),\s*service::(\w+),\s*(0x[0-9A-Fa-f]+)\s*\}",
             m.group(1)):
         out.append((f, f"0x{int(ret, 16):08X}", rcx, req, svc, f"0x{int(ok, 16):08X}"))
     return out
 
 
 def challenge_cpp(text: str, count: int = 128) -> list[str]:
-    m = re.search(r"const uint8_t CHALLENGE\[128\]\s*=\s*\{(.*?)\};", text, re.S)
+    m = re.search(r"const uint8_t challenge\[128\]\s*=\s*\{(.*?)\};", text, re.S)
     vals = [f"0x{int(v, 16):02X}" for v in re.findall(r"0x[0-9A-Fa-f]+", m.group(1))]
     if len(vals) != count:
-        raise RuntimeError(f"CHALLENGE: got {len(vals)}, expected {count}")
+        raise RuntimeError(f"challenge: got {len(vals)}, expected {count}")
     return vals
 
 
@@ -103,93 +92,93 @@ def main() -> int:
     hpp_path = Path(sys.argv[1]).resolve()
     live_path = Path(sys.argv[2]).resolve()
     hpp = hpp_path.read_text(encoding="utf-8")
-    cpp_path = CPP_ROOT / "src" / "profile.cpp"
+    cpp_path = cpp_root / "src" / "profile.cpp"
     cpp = cpp_path.read_text(encoding="utf-8")
 
-    S, B, U = str_consts(hpp), bool_consts(hpp), u32_consts(hpp)
-    imports = imports_cpp(cpp)                 # proven for this build
-    rules = rules_cpp(cpp)                      # proven; site RVAs == kServices
-    challenge = challenge_cpp(cpp)             # dump has no challenge array
+    s, b, u = str_consts(hpp), bool_consts(hpp), u32_consts(hpp)
+    imports = imports_cpp(cpp)
+    rules = rules_cpp(cpp)
+    challenge = challenge_cpp(cpp)
 
-    # Cross-check the /update kServices against the proven rules (same order).
+
     svc = services_hpp(hpp)
     if len(svc) != len(rules):
-        raise RuntimeError(f"kServices={len(svc)} != RULES={len(rules)}")
+        raise RuntimeError(f"kServices={len(svc)} != rules={len(rules)}")
     for i, ((fault, site, rcx, rax, kind), (rf, rret, rrcx, rreq, rsvc, rok)) in enumerate(zip(svc, rules)):
         if site != int(rret, 16) or fault != int(rf):
-            raise RuntimeError(f"kServices[{i}] {fault:#x}@{site:#x} != RULES {rf}@{rret}")
+            raise RuntimeError(f"kServices[{i}] {fault:#x}@{site:#x} != rules {rf}@{rret}")
 
-    # Live (packed) exe is ground truth for the image guard.
+
     pe = parse_pe(live_path)
     t_va, t_vsize, t_raw, t_rsize = pe["sections"][".text"]
     text_head = [f"0x{b:02X}" for b in pe["bytes"][t_raw:t_raw + 32]]
     timestamp = pe["timestamp"]
 
-    text_map = U["text_bytes"]
+    text_map = u["text_bytes"]
     u32 = [
-        ("DECRYPTED_IMAGE_SIZE", hx(U["decrypted_image_size"])),
-        ("IMAGE_SIZE", hx(U["image_size"])),
-        ("ORIGINAL_ENTRY", hx(U["original_entry"])),
-        ("IMAGE_TIMESTAMP", hx(timestamp)),
-        ("TEXT_RVA", hx(U["text_rva"])),
-        ("TEXT_MAP", hx(text_map)),
-        ("PAYLOAD_TEXT", hx(U["payload_text"])),
-        ("PROFILE_PAD_BYTES", hx(U["pad_bytes"])),
-        ("UNWIND_RVA", hx(U["unwind_rva"])),
-        ("UNWIND_COUNT", hx(U["unwind_count"])),
-        ("LUA_RVA", hx(U["lua_rva"])),
-        ("PNG_RVA", hx(U["png_rva"])),
-        ("IDENTITY_RVA", hx(U["identity_rva"])),
-        ("TRAY_SPAWN", hx(U["tray_spawn"])),
-        ("TRAY_CLOSE", hx(U["tray_close"])),
-        ("TRAY_CLOSE_TARGET", hx(U["tray_close_target"])),
-        ("MUX_RVA", hx(U["mux_rva"])),
-        ("PROXY_RVA", hx(U["proxy_rva"])),
-        ("HYPERION_TIMESTAMP", hx(U["hyperion_timestamp"])),
-        ("HYPERION_IMAGE_SIZE", hx(U["hyperion_image_size"])),
-        ("RAW_TASKSCHEDULER", hx(U["rawTaskscheduler"])),
-        ("HEARTBEAT_NAME", hx(U["heartbeatName"])),
-        ("JOB_START", hx(U["jobStart"])),
-        ("HEARTBEAT_NAME_OFFSET", hx(U["heartbeatNameOffset"])),
-        ("K_YARA", hx(U["kYara"])),
-        ("K_YARA_IN", hx(U["kYaraIn"])),
-        ("K_YARA_FREE", hx(U["kYaraFree"])),
-        ("K_PKT", hx(U["kPkt"])),
-        ("K_ID_JSON", hx(U["kIdJson"])),
-        ("MAIN_CALL_RVA", hx(U["MAIN_CALL_RVA"])),
-        ("MAIN_RESUME_RVA", hx(U["MAIN_RESUME_RVA"])),
-        ("MAIN_INIT_RVA", hx(U["MAIN_INIT_RVA"])),
-        ("CODECVT_JNE_RVA", hx(U["CODECVT_JNE_RVA"])),
-        ("KILL1_RVA", hx(U["KILL1_RVA"])),
-        ("KILL2_RVA", hx(U["KILL2_RVA"])),
-        ("RESTORED_ENTRY", hx(U["restored_entry"])),
-        ("PROFILE_RESTORED_ENTRY", hx(U["restored_entry"])),
-        ("WATERMARK_ENTRY", hx(U["restored_entry"])),
-        ("TEXT_VSIZE", hx(t_vsize)),           # live .text VirtualSize
-        ("TEXT_PAD", "TEXT_MAP - TEXT_VSIZE"),
-        ("UNWIND_SIZE", "UNWIND_COUNT * 12"),
-        ("PAYLOAD_SIZE", "TEXT_MAP + 8 + UNWIND_SIZE"),
+        ("decrypted_image_size", hx(u["decrypted_image_size"])),
+        ("image_size", hx(u["image_size"])),
+        ("original_entry", hx(u["original_entry"])),
+        ("image_timestamp", hx(timestamp)),
+        ("text_rva", hx(u["text_rva"])),
+        ("text_map", hx(text_map)),
+        ("payload_text", hx(u["payload_text"])),
+        ("profile_pad_bytes", hx(u["pad_bytes"])),
+        ("unwind_rva", hx(u["unwind_rva"])),
+        ("unwind_count", hx(u["unwind_count"])),
+        ("lua_rva", hx(u["lua_rva"])),
+        ("png_rva", hx(u["png_rva"])),
+        ("identity_rva", hx(u["identity_rva"])),
+        ("tray_spawn", hx(u["tray_spawn"])),
+        ("tray_close", hx(u["tray_close"])),
+        ("tray_close_target", hx(u["tray_close_target"])),
+        ("mux_rva", hx(u["mux_rva"])),
+        ("proxy_rva", hx(u["proxy_rva"])),
+        ("hyperion_timestamp", hx(u["hyperion_timestamp"])),
+        ("hyperion_image_size", hx(u["hyperion_image_size"])),
+        ("raw_taskscheduler", hx(u["rawTaskscheduler"])),
+        ("heartbeat_name", hx(u["heartbeatName"])),
+        ("job_start", hx(u["jobStart"])),
+        ("heartbeat_name_offset", hx(u["heartbeatNameOffset"])),
+        ("k_yara", hx(u["kYara"])),
+        ("k_yara_in", hx(u["kYaraIn"])),
+        ("k_yara_free", hx(u["kYaraFree"])),
+        ("k_pkt", hx(u["kPkt"])),
+        ("k_id_json", hx(u["kIdJson"])),
+        ("main_call_rva", hx(u["MAIN_CALL_RVA"])),
+        ("main_resume_rva", hx(u["MAIN_RESUME_RVA"])),
+        ("main_init_rva", hx(u["MAIN_INIT_RVA"])),
+        ("codecvt_jne_rva", hx(u["CODECVT_JNE_RVA"])),
+        ("kill1_rva", hx(u["KILL1_RVA"])),
+        ("kill2_rva", hx(u["KILL2_RVA"])),
+        ("restored_entry", hx(u["restored_entry"])),
+        ("profile_restored_entry", hx(u["restored_entry"])),
+        ("watermark_entry", hx(u["restored_entry"])),
+        ("text_vsize", hx(t_vsize)),
+        ("text_pad", "text_map - text_vsize"),
+        ("unwind_size", "unwind_count * 12"),
+        ("payload_size", "text_map + 8 + unwind_size"),
     ]
 
     data = {
         "str_consts": [
-            ("CLIENT_VERSION", S["client_version"]),
-            ("CLIENT_BUILD", S["client_build"]),
-            ("SOURCE_SHA256", S["source_sha256"]),
-            ("TRAP_PAYLOAD_SHA256", S["source_sha256"]),
-            ("PAYLOAD_RESTORE_SHA256", S["payload_sha256"]),
-            ("PAYLOAD_ARCHIVE", S["payload_archive"]),
+            ("client_version", s["client_version"]),
+            ("client_build", s["client_build"]),
+            ("source_sha256", s["source_sha256"]),
+            ("trap_payload_sha256", s["source_sha256"]),
+            ("payload_restore_sha256", s["payload_sha256"]),
+            ("payload_archive", s["payload_archive"]),
         ],
         "bool_consts": [
-            ("PROTECTED_SERVICES_VERIFIED", B["protected_services_verified"]),
-            ("SERVICE_SUCCESS_VALUES_VERIFIED", B["service_success_values_verified"]),
-            ("TLS_CALLBACK_ORDER_VERIFIED", B["tls_callback_order_verified"]),
-            ("CHALLENGE_CONSTANTS_VERIFIED", B["challenge_constants_verified"]),
-            ("ORIGINAL_HOST_HEADERS_VERIFIED", B["original_host_headers_verified"]),
-            ("RUNTIME_VERIFIED", B["runtime_verified"]),
+            ("protected_services_verified", b["protected_services_verified"]),
+            ("service_success_values_verified", b["service_success_values_verified"]),
+            ("tls_callback_order_verified", b["tls_callback_order_verified"]),
+            ("challenge_constants_verified", b["challenge_constants_verified"]),
+            ("original_host_headers_verified", b["original_host_headers_verified"]),
+            ("runtime_verified", b["runtime_verified"]),
         ],
         "u32_consts": u32,
-        "u64_consts": [("PAYLOAD_COUNT", "UNWIND_COUNT")],
+        "u64_consts": [("payload_count", "unwind_count")],
         "tls_rvas": tls_rvas(hpp),
         "text_head": text_head,
         "png_expected": array_bytes(hpp, "png_expected", 7),
@@ -203,15 +192,13 @@ def main() -> int:
         "rules": rules,
     }
 
-    tmp_cpp = CPP_ROOT / "build" / "_profile_preview.cpp"
-    tmp_cpp.parent.mkdir(exist_ok=True)
-    emit_cpp(data, CPP_ROOT / "include" / "profile.hpp", tmp_cpp, CPP_ROOT / "res" / "version.rc")
+    emit_cpp(data, cpp_root / "include" / "offsets.hxx", cpp_root / "include" / "profile.hpp", cpp_path, cpp_root / "res" / "version.rc")
 
-    print(f"hpp: {S['client_build']}  imports={len(imports)} rules={len(rules)}")
-    print(f"live: IMAGE_SIZE={hx(U['image_size'])} ENTRY={hx(U['original_entry'])} "
-          f"TS={hx(timestamp)} TEXT_VSIZE={hx(t_vsize)}")
+    print(f"hpp: {s['client_build']}  imports={len(imports)} rules={len(rules)}")
+    print(f"live: image_size={hx(u['image_size'])} entry={hx(u['original_entry'])} "
+          f"ts={hx(timestamp)} text_vsize={hx(t_vsize)}")
     print(f"live .text head: {' '.join(f'{b:02X}' for b in pe['bytes'][t_raw:t_raw+8])} ...")
-    print(f"restored_entry={hx(U['restored_entry'])} decrypted_image_size={hx(U['decrypted_image_size'])}")
+    print(f"restored_entry={hx(u['restored_entry'])} decrypted_image_size={hx(u['decrypted_image_size'])}")
     return 0
 
 

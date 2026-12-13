@@ -7,40 +7,35 @@
 #include "state.hpp"
 #include "win.hpp"
 
+#include <cstdio>
+
 extern "C" {
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     switch (reason) {
     case DLL_PROCESS_ATTACH: {
-        AllocConsole();
-            
-        FILE* fp = nullptr;
-
-        freopen_s(&fp, "CONOUT$", "w", stdout);
-        freopen_s(&fp, "CONOUT$", "w", stderr);
-        freopen_s(&fp, "CONIN$", "r", stdin);
-        
-
-        printf("emu init!\r\n");
-        print("i love girls <3\r\n")
+        if (config::debug_console) {
+            AllocConsole();
+            FILE* fp = nullptr;
+            freopen_s(&fp, "CONOUT$", "w", stdout);
+            freopen_s(&fp, "CONOUT$", "w", stderr);
+            freopen_s(&fp, "CONIN$", "r", stdin);
+        }
         state::set_self(instance);
-        config::init();
         DisableThreadLibraryCalls(instance);
-       
         auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
         if (!base) {
             state::set_fail(0xE0000001u);
-            detlog::fatal("FAIL no exe base"); // how?
+            detlog::fatal("FAIL no exe base");
             detlog::write_status("FAILED", 0xE0000001u, "no exe base");
             return FALSE;
         }
-        printf("base 0x%p\r\n", base);
         state::set_base(base);
         const char* why = nullptr;
         if (!image::img_why(base, why)) {
             state::set_fail(0xE0000002u);
             detlog::fatal_fmt("FAIL img guard: %s", why ? why : "unknown");
-            detlog::write_status("FAILED", 0xE0000002u, why ? why : "img guard")
+            detlog::write_status("FAILED", 0xE0000002u, why ? why : "img guard");
             return FALSE;
         }
         if (!init::init()) {
@@ -63,4 +58,4 @@ __declspec(dllexport) int run() {
     return 1;
 }
 
-} // extern "C"
+}

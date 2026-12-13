@@ -7,42 +7,42 @@ namespace zstd {
 
 namespace {
 
-// RFC 8878 §3.1.1.3.2.2 predefined FSE distribution tables
-constexpr int16_t kPredefLL[36] = {4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1,  1,  2,  2,
+
+constexpr int16_t k_predef_ll[36] = {4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1,  1,  2,  2,
                                    2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1};
-constexpr int16_t kPredefML[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1,  1,  1,  1,  1,  1,  1, 1,
+constexpr int16_t k_predef_ml[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1,  1,  1,  1,  1,  1,  1, 1,
                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  1,  1,  1,  1,  1,  1, 1,
                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1};
-constexpr int16_t kPredefOF[29] = {1, 1, 1, 1, 1, 1, 2, 2, 2, 1,  1,  1,  1,  1, 1,
+constexpr int16_t k_predef_of[29] = {1, 1, 1, 1, 1, 1, 2, 2, 2, 1,  1,  1,  1,  1, 1,
                                    1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1};
 
-// RFC 8878 §3.1.1.3.2.1 Literal_Length & Match_Length baselines/bits
-constexpr uint32_t kLLBase[36] = {0,  1,  2,   3,   4,   5,    6,    7,    8,    9,     10,    11,
+
+constexpr uint32_t k_ll_base[36] = {0,  1,  2,   3,   4,   5,    6,    7,    8,    9,     10,    11,
                                   12, 13, 14,  15,  16,  18,   20,   22,   24,   28,    32,    40,
                                   48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536};
-constexpr uint8_t kLLBits[36] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0,  0,  1,  1,
+constexpr uint8_t k_ll_bits[36] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0,  0,  1,  1,
                                  1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
-constexpr uint32_t kMLBase[53] = {3,  4,   5,   6,   7,    8,    9,    10,   11,    12,    13,   14, 15, 16,
+constexpr uint32_t k_ml_base[53] = {3,  4,   5,   6,   7,    8,    9,    10,   11,    12,    13,   14, 15, 16,
                                   17, 18,  19,  20,  21,   22,   23,   24,   25,    26,    27,   28, 29, 30,
                                   31, 32,  33,  34,  35,   37,   39,   41,   43,    47,    51,   59, 67, 83,
                                   99, 131, 259, 515, 1027, 2051, 4099, 8195, 16387, 32771, 65539};
-constexpr uint8_t kMLBits[53] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0,  0,  0,  0, 0,
+constexpr uint8_t k_ml_bits[53] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0,  0,  0,  0, 0,
                                  0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
-// Reverse bitstream reader (used for Huffman literal streams and sequence streams)
-struct RevBitReader {
+
+struct rev_bit_reader {
     const uint8_t* start = nullptr;
     const uint8_t* ptr = nullptr;
     uint64_t container = 0;
-    uint32_t bits_consumed = 0; // bits consumed from top of 64-bit container (0..64)
+    uint32_t bits_consumed = 0;
 
     bool init(const uint8_t* buf, size_t size) {
         if (!buf || size == 0) return false;
         uint8_t last = buf[size - 1];
         if (last == 0) return false;
         start = buf;
-        // Find highest set bit in last byte (sentinel)
+
         int top = 7;
         while ((last & (1u << top)) == 0)
             --top;
@@ -102,8 +102,8 @@ struct RevBitReader {
     }
 };
 
-// Forward LSB-first bit reader (used for FSE table headers)
-struct FwdBitReader {
+
+struct fwd_bit_reader {
     const uint8_t* data = nullptr;
     size_t size = 0;
     size_t pos = 0;
@@ -135,15 +135,15 @@ struct FwdBitReader {
     }
 };
 
-struct FseEntry {
+struct fse_entry {
     uint16_t new_state;
     uint8_t symbol;
     uint8_t nb_bits;
 };
 
-struct FseTable {
+struct fse_table {
     uint32_t accuracy_log = 0;
-    std::vector<FseEntry> entries;
+    std::vector<fse_entry> entries;
     bool is_rle = false;
     uint8_t rle_sym = 0;
 
@@ -197,16 +197,16 @@ struct FseTable {
                 v >>= 1;
                 --nb;
             }
-            // Wait: RFC 8878 §4.1.1: nbBits = accuracyLog - floor(log2(next_occ))
+
             uint32_t base = (next_occ << nb) - table_size;
-            entries[u] = FseEntry{static_cast<uint16_t>(base), s, static_cast<uint8_t>(nb)};
+            entries[u] = fse_entry{static_cast<uint16_t>(base), s, static_cast<uint8_t>(nb)};
         }
         return true;
     }
 
     bool read_from_stream(const uint8_t* src, size_t max_len, uint32_t max_sym_limit, uint32_t max_al,
                           size_t& consumed) {
-        FwdBitReader br{src, max_len, 0, 0, 0};
+        fwd_bit_reader br{src, max_len, 0, 0, 0};
         uint32_t al_raw = 0;
         if (!br.read_bits(4, al_raw)) return false;
         uint32_t al = al_raw + 5;
@@ -261,17 +261,17 @@ struct FseTable {
     }
 };
 
-struct HuffTable {
-    static constexpr uint32_t MAX_BITS = 11;
+struct huff_table {
+    static constexpr uint32_t max_allowed_bits = 11;
     uint32_t max_bits = 0;
     std::vector<uint8_t> syms;
     std::vector<uint8_t> lens;
 
     bool build(const uint8_t* num_bits, uint32_t num_syms) {
         max_bits = 0;
-        uint32_t counts[MAX_BITS + 1]{};
+        uint32_t counts[max_allowed_bits + 1]{};
         for (uint32_t s = 0; s < num_syms; ++s) {
-            if (num_bits[s] > MAX_BITS) return false;
+            if (num_bits[s] > max_allowed_bits) return false;
             if (num_bits[s] > 0) {
                 ++counts[num_bits[s]];
                 if (num_bits[s] > max_bits) max_bits = num_bits[s];
@@ -279,11 +279,8 @@ struct HuffTable {
         }
         if (max_bits == 0) return false;
 
-        // Zstd assigns Huffman codes from longest length to shortest (RFC 8878 §4.2.2)
-        // In a table indexed by `max_bits` MSB-first bits from RevBitReader:
-        // Wait: RFC 8878 §4.2.2 assigns codes starting at rank[max_bits] = 0, incrementing by 1,
-        // shifting right by 1 for shorter lengths.
-        uint32_t rank_start[MAX_BITS + 2]{};
+
+        uint32_t rank_start[max_allowed_bits + 2]{};
         uint32_t current = 0;
         for (uint32_t len = max_bits; len >= 1; --len) {
             rank_start[len] = current;
@@ -308,7 +305,7 @@ struct HuffTable {
     }
 
     bool decode_stream(const uint8_t* src, size_t src_len, uint8_t* dst, size_t regen_size) const {
-        RevBitReader br;
+        rev_bit_reader br;
         if (!br.init(src, src_len)) return false;
         for (size_t i = 0; i < regen_size; ++i) {
             br.reload();
@@ -322,7 +319,7 @@ struct HuffTable {
     }
 };
 
-bool decode_huffman_tree(const uint8_t* src, size_t src_len, HuffTable& out, size_t& consumed) {
+bool decode_huffman_tree(const uint8_t* src, size_t src_len, huff_table& out, size_t& consumed) {
     if (src_len == 0) return false;
     uint8_t hdr = src[0];
     uint8_t weights[256]{};
@@ -331,12 +328,12 @@ bool decode_huffman_tree(const uint8_t* src, size_t src_len, HuffTable& out, siz
     if (hdr < 128) {
         size_t comp_len = hdr;
         if (1 + comp_len > src_len) return false;
-        FseTable fse;
+        fse_table fse;
         size_t fse_hdr_len = 0;
         if (!fse.read_from_stream(src + 1, comp_len, 12, 6, fse_hdr_len)) return false;
         if (fse_hdr_len > comp_len) return false;
 
-        RevBitReader br;
+        rev_bit_reader br;
         if (!br.init(src + 1 + fse_hdr_len, comp_len - fse_hdr_len)) return false;
         uint32_t st1 = 0, st2 = 0;
         if (!br.read_bits(fse.accuracy_log, st1) || !br.read_bits(fse.accuracy_log, st2)) return false;
@@ -347,7 +344,7 @@ bool decode_huffman_tree(const uint8_t* src, size_t src_len, HuffTable& out, siz
             weights[num_weights++] = e1.symbol;
             uint32_t b1 = 0;
             if (!br.read_bits(e1.nb_bits, b1)) {
-                // Last state: output st2 symbol and stop
+
                 if (num_weights >= 255) return false;
                 weights[num_weights++] = fse.entries[st2].symbol;
                 break;
@@ -408,20 +405,20 @@ bool decode_huffman_tree(const uint8_t* src, size_t src_len, HuffTable& out, siz
     return out.build(num_bits, num_weights);
 }
 
-struct BlockContext {
-    HuffTable huff;
+struct block_context {
+    huff_table huff;
     bool has_huff = false;
-    FseTable ll_fse, of_fse, ml_fse;
+    fse_table ll_fse, of_fse, ml_fse;
     bool has_ll = false, has_of = false, has_ml = false;
     uint32_t rep[3] = {1, 4, 8};
 };
 
 bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, size_t max_window,
-                             BlockContext& ctx) {
+                             block_context& ctx) {
     if (src_len == 0) return false;
     size_t pos = 0;
 
-    // 1. Literals section
+
     uint8_t lit_hdr0 = src[pos];
     uint8_t lit_type = lit_hdr0 & 3;
     uint8_t size_fmt = (lit_hdr0 >> 2) & 3;
@@ -516,7 +513,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
         }
     }
 
-    // 2. Sequences section
+
     if (pos >= src_len) return false;
     uint32_t num_seq = 0;
     uint8_t b0 = src[pos++];
@@ -542,7 +539,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
     uint8_t modes = src[pos++];
     if ((modes & 3) != 0) return false;
 
-    auto load_fse = [&](uint8_t mode, FseTable& tbl, bool& has_tbl, const int16_t* predef, uint32_t predef_max,
+    auto load_fse = [&](uint8_t mode, fse_table& tbl, bool& has_tbl, const int16_t* predef, uint32_t predef_max,
                         uint32_t predef_al, uint32_t max_sym, uint32_t max_al) -> bool {
         if (mode == 0) {
             has_tbl = true;
@@ -563,11 +560,11 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
         }
     };
 
-    if (!load_fse((modes >> 6) & 3, ctx.ll_fse, ctx.has_ll, kPredefLL, 35, 6, 35, 9)) return false;
-    if (!load_fse((modes >> 4) & 3, ctx.of_fse, ctx.has_of, kPredefOF, 28, 5, 31, 8)) return false;
-    if (!load_fse((modes >> 2) & 3, ctx.ml_fse, ctx.has_ml, kPredefML, 52, 6, 52, 9)) return false;
+    if (!load_fse((modes >> 6) & 3, ctx.ll_fse, ctx.has_ll, k_predef_ll, 35, 6, 35, 9)) return false;
+    if (!load_fse((modes >> 4) & 3, ctx.of_fse, ctx.has_of, k_predef_of, 28, 5, 31, 8)) return false;
+    if (!load_fse((modes >> 2) & 3, ctx.ml_fse, ctx.has_ml, k_predef_ml, 52, 6, 52, 9)) return false;
 
-    RevBitReader br;
+    rev_bit_reader br;
     if (!br.init(src + pos, src_len - pos)) return false;
 
     uint32_t ll_st = 0, of_st = 0, ml_st = 0;
@@ -584,11 +581,11 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
 
         uint32_t of_ext = 0, ml_ext = 0, ll_ext = 0;
         if (!br.read_bits(of_code, of_ext)) return false;
-        if (!br.read_bits(kMLBits[ml_code], ml_ext)) return false;
-        if (!br.read_bits(kLLBits[ll_code], ll_ext)) return false;
+        if (!br.read_bits(k_ml_bits[ml_code], ml_ext)) return false;
+        if (!br.read_bits(k_ll_bits[ll_code], ll_ext)) return false;
 
-        uint32_t lit_len = kLLBase[ll_code] + ll_ext;
-        uint32_t match_len = kMLBase[ml_code] + ml_ext;
+        uint32_t lit_len = k_ll_base[ll_code] + ll_ext;
+        uint32_t match_len = k_ml_base[ml_code] + ml_ext;
         uint32_t offset_val = (1u << of_code) + of_ext;
 
         uint32_t offset = 0;
@@ -661,7 +658,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
     return true;
 }
 
-} // namespace
+}
 
 bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, size_t expected_size) {
     if (!src || src_len < 4) return false;
@@ -675,7 +672,7 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
         std::memcpy(&magic, src + pos, 4);
         pos += 4;
 
-        // Skippable frame
+
         if ((magic & 0xFFFFFFF0u) == 0x184D2A50u) {
             if (pos + 4 > src_len) return false;
             uint32_t skip_sz = 0;
@@ -691,10 +688,10 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
         uint8_t fhd = src[pos++];
         uint32_t fcs_flag = (fhd >> 6) & 3;
         bool single_seg = ((fhd >> 5) & 1) != 0;
-        if ((fhd & 0x18) != 0) return false; // unused/reserved bits must be 0
+        if ((fhd & 0x18) != 0) return false;
         bool has_checksum = ((fhd >> 2) & 1) != 0;
         uint32_t did_flag = fhd & 3;
-        if (did_flag != 0) return false; // external dictionary not used
+        if (did_flag != 0) return false;
 
         uint64_t window_size = 0;
         if (!single_seg) {
@@ -725,7 +722,7 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
         }
         if (window_size == 0) window_size = 1ULL << 27;
 
-        BlockContext ctx;
+        block_context ctx;
         size_t frame_start = out.size();
         for (;;) {
             if (pos + 3 > src_len) return false;
@@ -766,4 +763,4 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
     return true;
 }
 
-} // namespace zstd
+}

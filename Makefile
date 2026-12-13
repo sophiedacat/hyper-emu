@@ -1,17 +1,17 @@
-CXX = cl.exe
-AS = ml64.exe
-RC = rc.exe
-LD = link.exe
+cxx = cl.exe
+as = ml64.exe
+rc = rc.exe
+ld = link.exe
 
-OUT_DIR = build
-OBJ_DIR = $(OUT_DIR)\obj
-DLL = $(OUT_DIR)\RobloxPlayerBeta.dll
-TEST_EXE = $(OUT_DIR)\emulator_tests.exe
+out_dir = build
+obj_dir = $(out_dir)\obj
+dll = $(out_dir)\RobloxPlayerBeta.dll
+test_exe = $(out_dir)\emulator_tests.exe
 
-CXXFLAGS = /nologo /std:c++20 /O2 /MT /EHsc /W4 /WX- /Oy- /D_CRT_SECURE_NO_WARNINGS /Iinclude /Fo"$(OBJ_DIR)\\"
-LIBS = kernel32.lib user32.lib advapi32.lib bcrypt.lib iphlpapi.lib ws2_32.lib
+cxxflags = /nologo /std:c++20 /O2 /MT /EHsc /W4 /WX- /Oy- /D_CRT_SECURE_NO_WARNINGS /Iinclude /Fo"$(obj_dir)\\"
+libs = kernel32.lib user32.lib advapi32.lib bcrypt.lib iphlpapi.lib ws2_32.lib
 
-HEADERS = \
+headers = \
 	include\zstd.hpp \
 	include\config.hpp \
 	include\detlog.hpp \
@@ -19,6 +19,7 @@ HEADERS = \
 	include\hwid.hpp \
 	include\image.hpp \
 	include\init.hpp \
+	include\offsets.hxx \
 	include\probes.hpp \
 	include\profile.hpp \
 	include\services.hpp \
@@ -27,54 +28,53 @@ HEADERS = \
 	include\violation.hpp \
 	include\win.hpp
 
-CORE_OBJS = \
-	$(OBJ_DIR)\zstd.obj \
-	$(OBJ_DIR)\config.obj \
-	$(OBJ_DIR)\detlog.obj \
-	$(OBJ_DIR)\hooks.obj \
-	$(OBJ_DIR)\hwid.obj \
-	$(OBJ_DIR)\image.obj \
-	$(OBJ_DIR)\init.obj \
-	$(OBJ_DIR)\probes.obj \
-	$(OBJ_DIR)\profile.obj \
-	$(OBJ_DIR)\services.obj \
-	$(OBJ_DIR)\state.obj \
-	$(OBJ_DIR)\util.obj \
-	$(OBJ_DIR)\violation.obj \
-	$(OBJ_DIR)\probe_asm.obj
+core_objs = \
+	$(obj_dir)\zstd.obj \
+	$(obj_dir)\detlog.obj \
+	$(obj_dir)\hooks.obj \
+	$(obj_dir)\hwid.obj \
+	$(obj_dir)\image.obj \
+	$(obj_dir)\init.obj \
+	$(obj_dir)\probes.obj \
+	$(obj_dir)\profile.obj \
+	$(obj_dir)\services.obj \
+	$(obj_dir)\state.obj \
+	$(obj_dir)\util.obj \
+	$(obj_dir)\violation.obj \
+	$(obj_dir)\probe_asm.obj
 
-DLL_OBJS = $(CORE_OBJS) $(OBJ_DIR)\dllmain.obj
-RES_FILE = $(OBJ_DIR)\resources.res
+dll_objs = $(core_objs) $(obj_dir)\dllmain.obj
+res_file = $(obj_dir)\resources.res
 
-all: dirs $(DLL)
+all: dirs $(dll)
 
 dirs:
-	@if not exist "$(OUT_DIR)" mkdir "$(OUT_DIR)"
-	@if not exist "$(OBJ_DIR)" mkdir "$(OBJ_DIR)"
+	@if not exist "$(out_dir)" mkdir "$(out_dir)"
+	@if not exist "$(obj_dir)" mkdir "$(obj_dir)"
 
-{src}.cpp{$(OBJ_DIR)}.obj::
-	$(CXX) $(CXXFLAGS) /c $<
+{src}.cpp{$(obj_dir)}.obj::
+	$(cxx) $(cxxflags) /c $<
 
-$(CORE_OBJS): $(HEADERS)
-$(OBJ_DIR)\dllmain.obj: $(HEADERS)
+$(core_objs): $(headers)
+$(obj_dir)\dllmain.obj: $(headers)
 
-$(OBJ_DIR)\probe_asm.obj: src\probe_asm.asm
-	$(AS) /nologo /c /Fo"$(OBJ_DIR)\probe_asm.obj" src\probe_asm.asm
+$(obj_dir)\probe_asm.obj: src\probe_asm.asm
+	$(as) /nologo /c /Fo"$(obj_dir)\probe_asm.obj" src\probe_asm.asm
 
-$(RES_FILE): res\resources.rc res\version.rc assets\payload.zst
-	$(RC) /nologo /fo"$(RES_FILE)" res\resources.rc
+$(res_file): res\resources.rc res\version.rc assets\payload.zst
+	$(rc) /nologo /fo"$(res_file)" res\resources.rc
 
-$(DLL): $(DLL_OBJS) $(RES_FILE)
-	$(LD) /nologo /DLL /OUT:"$(DLL)" $(DLL_OBJS) $(RES_FILE) $(LIBS)
+$(dll): $(dll_objs) $(res_file)
+	$(ld) /nologo /DLL /OUT:"$(dll)" $(dll_objs) $(res_file) $(libs)
 
-test: dirs $(TEST_EXE)
-	"$(TEST_EXE)"
+test: dirs $(test_exe)
+	"$(test_exe)"
 
-$(OBJ_DIR)\test_main.obj: tests\test_main.cpp $(HEADERS)
-	$(CXX) $(CXXFLAGS) /c tests\test_main.cpp
+$(obj_dir)\test_main.obj: tests\test_main.cpp $(headers)
+	$(cxx) $(cxxflags) /c tests\test_main.cpp
 
-$(TEST_EXE): $(CORE_OBJS) $(OBJ_DIR)\test_main.obj
-	$(LD) /nologo /OUT:"$(TEST_EXE)" $(CORE_OBJS) $(OBJ_DIR)\test_main.obj $(LIBS)
+$(test_exe): $(core_objs) $(obj_dir)\test_main.obj
+	$(ld) /nologo /OUT:"$(test_exe)" $(core_objs) $(obj_dir)\test_main.obj $(libs)
 
 clean:
-	@if exist "$(OUT_DIR)" rmdir /s /q "$(OUT_DIR)"
+	@if exist "$(out_dir)" rmdir /s /q "$(out_dir)"

@@ -1,0 +1,4 @@
+/build/
+/assets/payload.zst
+__pycache__/
+*.pyc

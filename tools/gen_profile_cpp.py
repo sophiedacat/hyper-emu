@@ -1,7 +1,4 @@
-#!/usr/bin/env python3
-"""Generate C++ include/profile.hpp, src/profile.cpp, and sync res/version.rc
-from a hyperion*.hpp profile (plus optional --exe / --live) or a legacy profile.rs.
-"""
+
 from __future__ import annotations
 
 import argparse
@@ -12,24 +9,24 @@ import sys
 from pathlib import Path
 
 
-SERVICES = [
-    "Acknowledge1", "Acknowledge2", "Acknowledge3", "Acknowledge4",
-    "Acknowledge5", "Acknowledge6", "Acknowledge7",
-    "Timing1", "Notice1", "Challenge1",
-    "Callbacks1", "Callbacks2", "Callbacks3", "Callbacks4", "Callbacks5", "Callbacks6",
-    "Records1", "Records2",
+services = [
+    "acknowledge_1", "acknowledge_2", "acknowledge_3", "acknowledge_4",
+    "acknowledge_5", "acknowledge_6", "acknowledge_7",
+    "timing_1", "notice_1", "challenge_1",
+    "callbacks_1", "callbacks_2", "callbacks_3", "callbacks_4", "callbacks_5", "callbacks_6",
+    "records_1", "records_2",
 ]
 
-SVC_MAP = {
-    "acknowledge_1": "Acknowledge1", "acknowledge_2": "Acknowledge2",
-    "acknowledge_3": "Acknowledge3", "acknowledge_4": "Acknowledge4",
-    "acknowledge_5": "Acknowledge5", "acknowledge_6": "Acknowledge6",
-    "acknowledge_7": "Acknowledge7",
-    "timing_1": "Timing1", "notice_1": "Notice1", "challenge_1": "Challenge1",
-    "callbacks_1": "Callbacks1", "callbacks_2": "Callbacks2",
-    "callbacks_3": "Callbacks3", "callbacks_4": "Callbacks4",
-    "callbacks_5": "Callbacks5", "callbacks_6": "Callbacks6",
-    "records_1": "Records1", "records_2": "Records2",
+svc_map = {
+    "acknowledge_1": "acknowledge_1", "acknowledge_2": "acknowledge_2",
+    "acknowledge_3": "acknowledge_3", "acknowledge_4": "acknowledge_4",
+    "acknowledge_5": "acknowledge_5", "acknowledge_6": "acknowledge_6",
+    "acknowledge_7": "acknowledge_7",
+    "timing_1": "timing_1", "notice_1": "notice_1", "challenge_1": "challenge_1",
+    "callbacks_1": "callbacks_1", "callbacks_2": "callbacks_2",
+    "callbacks_3": "callbacks_3", "callbacks_4": "callbacks_4",
+    "callbacks_5": "callbacks_5", "callbacks_6": "callbacks_6",
+    "records_1": "records_1", "records_2": "records_2",
 }
 
 
@@ -59,7 +56,7 @@ def parse_pe(path: Path) -> dict:
 
 def resolve_watermark_entry(b: bytes, text_va: int, text_raw: int, ep: int) -> int:
     off = text_raw + (ep - text_va)
-    # Dumper watermark thunk: lea rax,[...]; lea rax,[...]; jmp rel32 (E9)
+
     if off >= 0 and off + 19 <= len(b) and b[off:off + 3] == b"\x48\x8d\x05" and b[off + 14] == 0xE9:
         disp = struct.unpack_from("<i", b, off + 15)[0]
         return ep + 19 + disp
@@ -93,7 +90,7 @@ def parse_hyperion_hpp(text: str, exe_path: Path | None, live_path: Path | None)
     rules = []
     for fault, ret_rva, rcx_m, rcx_req, svc, ok_rax in rules_raw:
         ok_val = int(ok_rax.rstrip("u"), 0)
-        rules.append((fault, f"0x{int(ret_rva, 16):08X}", rcx_m, rcx_req, SVC_MAP[svc], f"0x{ok_val:08X}"))
+        rules.append((fault, f"0x{int(ret_rva, 16):08X}", rcx_m, rcx_req, svc_map[svc], f"0x{ok_val:08X}"))
 
     text_map = int(u32s["text_bytes"], 0)
     unwind_count = int(u32s["unwind_count"], 0)
@@ -116,11 +113,6 @@ def parse_hyperion_hpp(text: str, exe_path: Path | None, live_path: Path | None)
         raw_payload = pe["bytes"][t_raw:t_raw + text_map] + struct.pack("<Q", unwind_count) + pe["bytes"][p_raw:p_raw + unwind_count * 12]
         payload_sha = hashlib.sha256(raw_payload).hexdigest()
 
-    if not live_path:
-        default_live = Path(rf"C:\Users\ezan\Documents\exploitstrap\Versions\version-{strs['client_version']}\RobloxPlayerBeta.exe")
-        if default_live.is_file():
-            live_path = default_live
-
     if live_path and live_path.is_file():
         lpe = parse_pe(live_path)
         image_timestamp = lpe["timestamp"]
@@ -131,66 +123,66 @@ def parse_hyperion_hpp(text: str, exe_path: Path | None, live_path: Path | None)
         return f"0x{val:08X}"
 
     str_consts = [
-        ("CLIENT_VERSION", strs["client_version"]),
-        ("CLIENT_BUILD", strs["client_build"]),
-        ("SOURCE_SHA256", strs["source_sha256"]),
-        ("TRAP_PAYLOAD_SHA256", strs["source_sha256"]),
-        ("PAYLOAD_RESTORE_SHA256", payload_sha),
-        ("PAYLOAD_ARCHIVE", "payload.zst"),
+        ("client_version", strs["client_version"]),
+        ("client_build", strs["client_build"]),
+        ("source_sha256", strs["source_sha256"]),
+        ("trap_payload_sha256", strs["source_sha256"]),
+        ("payload_restore_sha256", payload_sha),
+        ("payload_archive", "payload.zst"),
     ]
     bool_consts = [
-        ("PROTECTED_SERVICES_VERIFIED", bools.get("protected_services_verified", "false")),
-        ("SERVICE_SUCCESS_VALUES_VERIFIED", bools.get("service_success_values_verified", "false")),
-        ("TLS_CALLBACK_ORDER_VERIFIED", bools.get("tls_callback_order_verified", "false")),
-        ("CHALLENGE_CONSTANTS_VERIFIED", bools.get("challenge_constants_verified", "false")),
-        ("ORIGINAL_HOST_HEADERS_VERIFIED", bools.get("original_host_headers_verified", "false")),
-        ("RUNTIME_VERIFIED", bools.get("runtime_verified", "false")),
+        ("protected_services_verified", bools.get("protected_services_verified", "false")),
+        ("service_success_values_verified", bools.get("service_success_values_verified", "false")),
+        ("tls_callback_order_verified", bools.get("tls_callback_order_verified", "false")),
+        ("challenge_constants_verified", bools.get("challenge_constants_verified", "false")),
+        ("original_host_headers_verified", bools.get("original_host_headers_verified", "false")),
+        ("runtime_verified", bools.get("runtime_verified", "false")),
     ]
     u32_consts = [
-        ("DECRYPTED_IMAGE_SIZE", hx32(int(u32s["decrypted_image_size"], 0))),
-        ("IMAGE_SIZE", hx32(int(u32s["image_size"], 0))),
-        ("ORIGINAL_ENTRY", hx32(int(u32s["original_entry"], 0))),
-        ("IMAGE_TIMESTAMP", hx32(image_timestamp)),
-        ("TEXT_RVA", hx32(int(u32s["text_rva"], 0))),
-        ("TEXT_MAP", hx32(text_map)),
-        ("PAYLOAD_TEXT", hx32(int(u32s["payload_text"], 0))),
-        ("PROFILE_PAD_BYTES", hx32(int(u32s["pad_bytes"], 0))),
-        ("UNWIND_RVA", hx32(int(u32s["unwind_rva"], 0))),
-        ("UNWIND_COUNT", hx32(unwind_count)),
-        ("LUA_RVA", hx32(int(u32s["lua_rva"], 0))),
-        ("PNG_RVA", hx32(int(u32s["png_rva"], 0))),
-        ("IDENTITY_RVA", hx32(int(u32s["identity_rva"], 0))),
-        ("TRAY_SPAWN", hx32(int(u32s["tray_spawn"], 0))),
-        ("TRAY_CLOSE", hx32(int(u32s["tray_close"], 0))),
-        ("TRAY_CLOSE_TARGET", hx32(int(u32s["tray_close_target"], 0))),
-        ("MUX_RVA", hx32(int(u32s["mux_rva"], 0))),
-        ("PROXY_RVA", hx32(int(u32s["proxy_rva"], 0))),
-        ("HYPERION_TIMESTAMP", hx32(int(u32s["hyperion_timestamp"], 0))),
-        ("HYPERION_IMAGE_SIZE", hx32(int(u32s["hyperion_image_size"], 0))),
-        ("RAW_TASKSCHEDULER", hx32(int(u32s["rawTaskscheduler"], 0))),
-        ("HEARTBEAT_NAME", hx32(int(u32s["heartbeatName"], 0))),
-        ("JOB_START", hx32(int(u32s["jobStart"], 0))),
-        ("HEARTBEAT_NAME_OFFSET", hx32(int(u32s["heartbeatNameOffset"], 0))),
-        ("K_YARA", hx32(int(u32s["kYara"], 0))),
-        ("K_YARA_IN", hx32(int(u32s["kYaraIn"], 0))),
-        ("K_YARA_FREE", hx32(int(u32s["kYaraFree"], 0))),
-        ("K_PKT", hx32(int(u32s["kPkt"], 0))),
-        ("K_ID_JSON", hx32(int(u32s["kIdJson"], 0))),
-        ("MAIN_CALL_RVA", hx32(int(u32s["MAIN_CALL_RVA"], 0))),
-        ("MAIN_RESUME_RVA", hx32(int(u32s["MAIN_RESUME_RVA"], 0))),
-        ("MAIN_INIT_RVA", hx32(int(u32s["MAIN_INIT_RVA"], 0))),
-        ("CODECVT_JNE_RVA", hx32(int(u32s["CODECVT_JNE_RVA"], 0))),
-        ("KILL1_RVA", hx32(int(u32s["KILL1_RVA"], 0))),
-        ("KILL2_RVA", hx32(int(u32s["KILL2_RVA"], 0))),
-        ("RESTORED_ENTRY", hx32(restored_entry)),
-        ("PROFILE_RESTORED_ENTRY", hx32(int(u32s["restored_entry"], 0))),
-        ("WATERMARK_ENTRY", hx32(watermark_entry)),
-        ("TEXT_VSIZE", hx32(text_vsize)),
-        ("TEXT_PAD", "TEXT_MAP - TEXT_VSIZE"),
-        ("UNWIND_SIZE", "UNWIND_COUNT * 12"),
-        ("PAYLOAD_SIZE", "TEXT_MAP + 8 + UNWIND_SIZE"),
+        ("decrypted_image_size", hx32(int(u32s["decrypted_image_size"], 0))),
+        ("image_size", hx32(int(u32s["image_size"], 0))),
+        ("original_entry", hx32(int(u32s["original_entry"], 0))),
+        ("image_timestamp", hx32(image_timestamp)),
+        ("text_rva", hx32(int(u32s["text_rva"], 0))),
+        ("text_map", hx32(text_map)),
+        ("payload_text", hx32(int(u32s["payload_text"], 0))),
+        ("profile_pad_bytes", hx32(int(u32s["pad_bytes"], 0))),
+        ("unwind_rva", hx32(int(u32s["unwind_rva"], 0))),
+        ("unwind_count", hx32(unwind_count)),
+        ("lua_rva", hx32(int(u32s["lua_rva"], 0))),
+        ("png_rva", hx32(int(u32s["png_rva"], 0))),
+        ("identity_rva", hx32(int(u32s["identity_rva"], 0))),
+        ("tray_spawn", hx32(int(u32s["tray_spawn"], 0))),
+        ("tray_close", hx32(int(u32s["tray_close"], 0))),
+        ("tray_close_target", hx32(int(u32s["tray_close_target"], 0))),
+        ("mux_rva", hx32(int(u32s["mux_rva"], 0))),
+        ("proxy_rva", hx32(int(u32s["proxy_rva"], 0))),
+        ("hyperion_timestamp", hx32(int(u32s["hyperion_timestamp"], 0))),
+        ("hyperion_image_size", hx32(int(u32s["hyperion_image_size"], 0))),
+        ("raw_taskscheduler", hx32(int(u32s["rawTaskscheduler"], 0))),
+        ("heartbeat_name", hx32(int(u32s["heartbeatName"], 0))),
+        ("job_start", hx32(int(u32s["jobStart"], 0))),
+        ("heartbeat_name_offset", hx32(int(u32s["heartbeatNameOffset"], 0))),
+        ("k_yara", hx32(int(u32s["kYara"], 0))),
+        ("k_yara_in", hx32(int(u32s["kYaraIn"], 0))),
+        ("k_yara_free", hx32(int(u32s["kYaraFree"], 0))),
+        ("k_pkt", hx32(int(u32s["kPkt"], 0))),
+        ("k_id_json", hx32(int(u32s["kIdJson"], 0))),
+        ("main_call_rva", hx32(int(u32s["MAIN_CALL_RVA"], 0))),
+        ("main_resume_rva", hx32(int(u32s["MAIN_RESUME_RVA"], 0))),
+        ("main_init_rva", hx32(int(u32s["MAIN_INIT_RVA"], 0))),
+        ("codecvt_jne_rva", hx32(int(u32s["CODECVT_JNE_RVA"], 0))),
+        ("kill1_rva", hx32(int(u32s["KILL1_RVA"], 0))),
+        ("kill2_rva", hx32(int(u32s["KILL2_RVA"], 0))),
+        ("restored_entry", hx32(restored_entry)),
+        ("profile_restored_entry", hx32(int(u32s["restored_entry"], 0))),
+        ("watermark_entry", hx32(watermark_entry)),
+        ("text_vsize", hx32(text_vsize)),
+        ("text_pad", "text_map - text_vsize"),
+        ("unwind_size", "unwind_count * 12"),
+        ("payload_size", "text_map + 8 + unwind_size"),
     ]
-    u64_consts = [("PAYLOAD_COUNT", "UNWIND_COUNT")]
+    u64_consts = [("payload_count", "unwind_count")]
 
     device_io_rva = next((int(r, 16) for _, s, r in imports if s == "DeviceIoControl"), 0)
     getproc_rva = next((int(r, 16) for _, s, r in imports if s == "GetProcAddress"), 0)
@@ -216,42 +208,241 @@ def parse_hyperion_hpp(text: str, exe_path: Path | None, live_path: Path | None)
 
 def parse_profile_rs(text: str) -> dict:
     def extract_array(name: str) -> str:
-        m = re.search(rf'pub (?:const|static) {name}: \[[^\]]+\] = \[(.*?)\];', text, re.S)
+        m = re.search(rf'pub (?:const|static) (?:{name}|{name.upper()}): \[[^\]]+\] = \[(.*?)\];', text, re.S)
         if not m:
             raise RuntimeError(f"missing {name}")
         return m.group(1)
 
-    device_io_rva = next((int(r, 16) for _, s, r in imports if s == "DeviceIoControl"), 0)
-    getproc_rva = next((int(r, 16) for _, s, r in imports if s == "GetProcAddress"), 0)
+    def constants(pattern: str) -> list[tuple[str, str]]:
+        return [(name.lower(), value) for name, value in re.findall(pattern, text)]
+
+    imports = re.findall(
+        r'Import\s*\{\s*module:\s*b"([^"]*)\\0",\s*symbol:\s*b"([^"]*)\\0",\s*slot_rva:\s*(0x[0-9A-Fa-f]+)\s*\}',
+        extract_array("imports"),
+    )
+    raw_rules = re.findall(
+        r'Rule\s*\{\s*fault:\s*(-?\d+),\s*ret_rva:\s*(0x[0-9A-Fa-f]+),\s*rcx_match:\s*(\d+),\s*rcx_required:\s*(true|false),\s*service:\s*Service::(\w+),\s*ok_rax:\s*(0x[0-9A-Fa-f]+)\s*\}',
+        extract_array("rules"),
+    )
+    def service_id(name: str) -> str:
+        name = re.sub(r'(?<=[a-z])(?=[A-Z0-9])', '_', name).lower()
+        if name not in services:
+            raise RuntimeError(f"unknown service: {name}")
+        return name
 
     return {
-        "str_consts": re.findall(r'pub const (\w+): &str = "([^"]*)";', text),
-        "bool_consts": re.findall(r'pub const (\w+): bool = (true|false);', text),
-        "u32_consts": re.findall(r'pub const (\w+): u32 = ([^;]+);', text),
-        "u64_consts": [(k, v.replace(" as u64", "")) for k, v in re.findall(r'pub const (\w+): u64 = ([^;]+);', text)],
-        "tls_rvas": re.findall(r'0x[0-9A-Fa-f]+', extract_array("TLS_RVAS")),
-        "text_head": re.findall(r'0x[0-9A-Fa-f]+', extract_array("TEXT_HEAD")),
-        "png_expected": re.findall(r'0x[0-9A-Fa-f]+', extract_array("PNG_EXPECTED")),
-        "png_replacement": re.findall(r'0x[0-9A-Fa-f]+', extract_array("PNG_REPLACEMENT")),
-        "lua_expected": re.findall(r'0x[0-9A-Fa-f]+', extract_array("LUA_EXPECTED")),
-        "tray_spawn_exp": re.findall(r'0x[0-9A-Fa-f]+', extract_array("TRAY_SPAWN_EXPECTED")),
-        "tray_close_exp": re.findall(r'0x[0-9A-Fa-f]+', extract_array("TRAY_CLOSE_EXPECTED")),
-        "tray_close_rep": re.findall(r'0x[0-9A-Fa-f]+', extract_array("TRAY_CLOSE_REPLACEMENT")),
-        "challenge": re.findall(r'0x[0-9A-Fa-f]+', extract_array("CHALLENGE")),
-        "imports": re.findall(
-            r'Import\s*\{\s*module:\s*b"([^"]*)\\0",\s*symbol:\s*b"([^"]*)\\0",\s*slot_rva:\s*(0x[0-9A-Fa-f]+)\s*\}',
-            extract_array("IMPORTS"),
-        ),
-        "rules": re.findall(
-            r'Rule\s*\{\s*fault:\s*(-?\d+),\s*ret_rva:\s*(0x[0-9A-Fa-f]+),\s*rcx_match:\s*(\d+),\s*rcx_required:\s*(true|false),\s*service:\s*Service::(\w+),\s*ok_rax:\s*(0x[0-9A-Fa-f]+)\s*\}',
-            extract_array("RULES"),
-        ),
+        "str_consts": constants(r'pub const (\w+): &str = "([^"]*)";'),
+        "bool_consts": constants(r'pub const (\w+): bool = (true|false);'),
+        "u32_consts": [(k, re.sub(r'\b[A-Z][A-Z0-9_]*\b', lambda m: m.group().lower(), v)) for k, v in constants(r'pub const (\w+): u32 = ([^;]+);')],
+        "u64_consts": [(k, v.replace(" as u64", "").lower()) for k, v in constants(r'pub const (\w+): u64 = ([^;]+);')],
+        **{name: re.findall(r'0x[0-9A-Fa-f]+', extract_array(source)) for name, source in (
+            ("tls_rvas", "tls_rvas"), ("text_head", "text_head"),
+            ("png_expected", "png_expected"), ("png_replacement", "png_replacement"),
+            ("lua_expected", "lua_expected"), ("tray_spawn_exp", "tray_spawn_expected"),
+            ("tray_close_exp", "tray_close_expected"), ("tray_close_rep", "tray_close_replacement"),
+            ("challenge", "challenge"),
+        )},
+        "imports": imports,
+        "rules": [(fault, ret, rcx, req, service_id(svc), ok) for fault, ret, rcx, req, svc, ok in raw_rules],
     }
 
 
-def emit_cpp(data: dict, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
+def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
+    if len(data["challenge"]) != 128:
+        raise ValueError("challenge must contain exactly 128 bytes")
+    if not data["imports"] or not data["rules"]:
+        raise ValueError("imports and rules must not be empty")
+    for _, _, _, _, service_id, _ in data["rules"]:
+        if service_id not in services:
+            raise ValueError(f"unknown service: {service_id}")
+    u32 = dict(data["u32_consts"])
+    def get(name: str, default: str = "0x00000000") -> str:
+        return u32.get(name, default)
+    device_io_rva = get("device_io_rva", next((r for _, s, r in data["imports"] if s == "DeviceIoControl"), "0x00000000"))
+    getproc_rva = get("getproc_rva", next((r for _, s, r in data["imports"] if s == "GetProcAddress"), "0x00000000"))
+    tray_spawn_exp = data.get("tray_spawn_exp") or ["0x00"] * 6
+    tray_close_exp = data.get("tray_close_exp") or ["0x00"] * 6
+    tray_close_rep = data.get("tray_close_rep") or ["0x00"] * 6
+    offsets_lines = [
+        "#pragma once",
+        "",
+        "#include <cstddef>",
+        "#include <cstdint>",
+        "",
+        "namespace offsets {",
+        "",
+        "namespace image {",
+        f"inline constexpr uint32_t decrypted_image_size = {get('decrypted_image_size')};",
+        f"inline constexpr uint32_t image_size = {get('image_size')};",
+        f"inline constexpr uint32_t image_timestamp = {get('image_timestamp')};",
+        f"inline constexpr uint32_t text_rva = {get('text_rva')};",
+        f"inline constexpr uint32_t text_map = {get('text_map')};",
+        f"inline constexpr uint32_t text_vsize = {get('text_vsize')};",
+        "inline constexpr uint32_t text_pad = text_map - text_vsize;",
+        f"inline constexpr uint32_t hyperion_timestamp = {get('hyperion_timestamp')};",
+        f"inline constexpr uint32_t hyperion_image_size = {get('hyperion_image_size')};",
+        f"inline constexpr uint8_t text_head[32] = {{ {', '.join(data['text_head'])} }};",
+        "}",
+        "",
+        "namespace entry {",
+        f"inline constexpr uint32_t original_entry = {get('original_entry')};",
+        f"inline constexpr uint32_t restored_entry = {get('restored_entry')};",
+        f"inline constexpr uint32_t profile_restored_entry = {get('profile_restored_entry', get('restored_entry'))};",
+        f"inline constexpr uint32_t watermark_entry = {get('watermark_entry', get('restored_entry'))};",
+        "}",
+        "",
+        "namespace unwind {",
+        f"inline constexpr uint32_t unwind_rva = {get('unwind_rva')};",
+        f"inline constexpr uint32_t unwind_count = {get('unwind_count')};",
+        "inline constexpr uint32_t unwind_size = unwind_count * 12;",
+        "}",
+        "",
+        "namespace payload {",
+        f"inline constexpr uint32_t payload_text = {get('payload_text')};",
+        f"inline constexpr uint32_t profile_pad_bytes = {get('profile_pad_bytes')};",
+        "inline constexpr uint32_t payload_size = image::text_map + 8 + unwind::unwind_size;",
+        "inline constexpr uint64_t payload_count = static_cast<uint64_t>(unwind::unwind_count);",
+        "}",
+        "",
+        "namespace tls {",
+        f"inline constexpr uint32_t rvas[4] = {{ {', '.join(data['tls_rvas'])} }};",
+        "}",
+        "",
+        "namespace lua {",
+        f"inline constexpr uint32_t rva = {get('lua_rva')};",
+        f"inline constexpr uint8_t expected[10] = {{ {', '.join(data['lua_expected'])} }};",
+        "inline constexpr uint8_t replacement[10] = {0xC7, 0x02, 0x07, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xC2, 0xC3};",
+        "}",
+        "",
+        "namespace png {",
+        f"inline constexpr uint32_t rva = {get('png_rva')};",
+        f"inline constexpr uint8_t expected[7] = {{ {', '.join(data['png_expected'])} }};",
+        f"inline constexpr uint8_t replacement[7] = {{ {', '.join(data['png_replacement'])} }};",
+        "}",
+        "",
+        "namespace identity {",
+        f"inline constexpr uint32_t rva = {get('identity_rva')};",
+        "}",
+        "",
+        "namespace tray {",
+        f"inline constexpr uint32_t spawn = {get('tray_spawn')};",
+        f"inline constexpr uint32_t close = {get('tray_close')};",
+        f"inline constexpr uint32_t close_target = {get('tray_close_target')};",
+        f"inline constexpr uint8_t spawn_expected[6] = {{ {', '.join(tray_spawn_exp)} }};",
+        f"inline constexpr uint8_t close_expected[6] = {{ {', '.join(tray_close_exp)} }};",
+        f"inline constexpr uint8_t close_replacement[6] = {{ {', '.join(tray_close_rep)} }};",
+        "}",
+        "",
+        "namespace mux {",
+        f"inline constexpr uint32_t rva = {get('mux_rva')};",
+        "}",
+        "",
+        "namespace proxy {",
+        f"inline constexpr uint32_t rva = {get('proxy_rva')};",
+        "}",
+        "",
+        "namespace imports {",
+        f"inline constexpr uint32_t device_io_rva = {device_io_rva};",
+        f"inline constexpr uint32_t get_proc_rva = {getproc_rva};",
+        "}",
+        "",
+        "namespace scheduler {",
+        f"inline constexpr uint32_t raw_taskscheduler = {get('raw_taskscheduler')};",
+        f"inline constexpr uint32_t job_start = {get('job_start')};",
+        f"inline constexpr uint32_t heartbeat_name = {get('heartbeat_name')};",
+        f"inline constexpr uint32_t heartbeat_name_offset = {get('heartbeat_name_offset')};",
+        "}",
+        "",
+        "namespace yara {",
+        f"inline constexpr uint32_t k_yara = {get('k_yara')};",
+        f"inline constexpr uint32_t k_yara_in = {get('k_yara_in')};",
+        f"inline constexpr uint32_t k_yara_free = {get('k_yara_free')};",
+        "}",
+        "",
+        "namespace packet {",
+        f"inline constexpr uint32_t k_pkt = {get('k_pkt')};",
+        "}",
+        "",
+        "namespace json {",
+        f"inline constexpr uint32_t k_id_json = {get('k_id_json')};",
+        "}",
+        "",
+        "namespace main {",
+        f"inline constexpr uint32_t call_rva = {get('main_call_rva')};",
+        f"inline constexpr uint32_t resume_rva = {get('main_resume_rva')};",
+        f"inline constexpr uint32_t init_rva = {get('main_init_rva')};",
+        "}",
+        "",
+        "namespace codecvt {",
+        f"inline constexpr uint32_t jne_rva = {get('codecvt_jne_rva')};",
+        "}",
+        "",
+        "namespace kill {",
+        f"inline constexpr uint32_t rva_1 = {get('kill1_rva')};",
+        f"inline constexpr uint32_t rva_2 = {get('kill2_rva')};",
+        "}",
+        "",
+        "namespace challenge {",
+        "inline constexpr uint32_t cap = 0xC0;",
+        "inline constexpr uint32_t rsp_cap_offset = 0x28;",
+        "inline constexpr uint32_t rsp_len_offset = 0x30;",
+        "inline constexpr uint32_t buf_nonce_offset = 0x20;",
+        "inline constexpr uint32_t buf_tag_offset = 0x28;",
+        "inline constexpr uint32_t buf_key_offset = 0x30;",
+        "inline constexpr uint32_t buf_key2_offset = 0x34;",
+        "inline constexpr uint32_t buf_data_offset = 0x40;",
+        "inline constexpr uint32_t block_size = 0x20;",
+        "inline constexpr uint32_t block_count = 4;",
+        "inline constexpr uint32_t hash_offset = 0x20;",
+        "inline constexpr uint32_t hash_size = 0xA0;",
+        "}",
+        "",
+        "namespace services {",
+        "inline constexpr uint32_t banner_len = 0x13D;",
+        "inline constexpr uint32_t banner_offset = 0x20;",
+        "inline constexpr uint8_t fault_prolog[7] = {0xEB, 0x05, 0xB8, 0x01, 0x00, 0x00, 0x00};",
+        "}",
+        "",
+        "namespace violation {",
+        "inline constexpr size_t job_end_delta = 8;",
+        "inline constexpr size_t job_script_context = 0x1C0;",
+        "inline constexpr size_t job_stride = 0x18;",
+        "inline constexpr size_t job_scan = 64;",
+        "inline constexpr size_t arbiter_to_datamodel = 0x1F0;",
+        "inline constexpr size_t children = 0x70;",
+        "inline constexpr size_t script_context_from_child = 0x440;",
+        "inline constexpr size_t require_bypass = 0xBC4;",
+        "inline constexpr size_t state_mode = 0x15E8;",
+        "inline constexpr size_t lua_state_slots[2] = {0x418, 0x708};",
+        "inline constexpr size_t lua_state_global = 0x68;",
+        "inline constexpr size_t global_det_flags = 0x628;",
+        "inline constexpr uint32_t ping_healthy = 0x7;",
+        "}",
+        "",
+        "namespace peb {",
+        "inline constexpr size_t being_debugged = 0x02;",
+        "inline constexpr size_t nt_global_flag = 0xBC;",
+        "inline constexpr size_t ldr = 0x18;",
+        "inline constexpr size_t ldr_in_memory_order_module_list = 0x10;",
+        "inline constexpr size_t ldr_entry_in_memory_order_links = 0x10;",
+        "inline constexpr size_t ldr_entry_in_initialization_order_links = 0x20;",
+        "inline constexpr size_t ldr_entry_dll_base = 0x30;",
+        "inline constexpr size_t ldr_entry_entry_point = 0x38;",
+        "inline constexpr size_t ldr_entry_size_of_image = 0x40;",
+        "inline constexpr size_t stack_base = 0x08;",
+        "inline constexpr size_t peb_address = 0x60;",
+        "}",
+        "",
+        "namespace detlog {",
+        "inline constexpr uint32_t magic = 0x31544544;",
+        "inline constexpr uint32_t version = 3;",
+        "inline constexpr uint32_t capacity = 65536;",
+        "}",
+        "",
+        "}",
+        "",
+    ]
     hpp_lines = [
-        "// @generated by tools/gen_profile_cpp.py; do not edit.",
         "#pragma once",
         "",
         "#include <cstddef>",
@@ -265,76 +456,53 @@ def emit_cpp(data: dict, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
     hpp_lines.append("")
     for k, v in data["bool_consts"]:
         hpp_lines.append(f"inline constexpr bool {k} = {v};")
-    hpp_lines.append("")
-    u32_names = {k for k, _ in data["u32_consts"]}
-    for k, v in data["u32_consts"]:
-        hpp_lines.append(f"inline constexpr uint32_t {k} = {v};")
-    if "DEVICE_IO_RVA" not in u32_names:
-        dio = next((r for _, s, r in data["imports"] if s == "DeviceIoControl"), "0x00000000")
-        hpp_lines.append(f"inline constexpr uint32_t DEVICE_IO_RVA = {dio};")
-    if "GETPROC_RVA" not in u32_names:
-        gpa = next((r for _, s, r in data["imports"] if s == "GetProcAddress"), "0x00000000")
-        hpp_lines.append(f"inline constexpr uint32_t GETPROC_RVA = {gpa};")
-    for k, v in data["u64_consts"]:
-        hpp_lines.append(f"inline constexpr uint64_t {k} = static_cast<uint64_t>({v});")
     hpp_lines.extend([
         "",
-        f"inline constexpr uint32_t TLS_RVAS[4] = {{ {', '.join(data['tls_rvas'])} }};",
-        f"inline constexpr uint8_t TEXT_HEAD[32] = {{ {', '.join(data['text_head'])} }};",
-        f"inline constexpr uint8_t PNG_EXPECTED[7] = {{ {', '.join(data['png_expected'])} }};",
-        f"inline constexpr uint8_t PNG_REPLACEMENT[7] = {{ {', '.join(data['png_replacement'])} }};",
-        f"inline constexpr uint8_t LUA_EXPECTED[10] = {{ {', '.join(data['lua_expected'])} }};",
-        f"inline constexpr uint8_t TRAY_SPAWN_EXPECTED[6] = {{ {', '.join(data['tray_spawn_exp'])} }};",
-        f"inline constexpr uint8_t TRAY_CLOSE_EXPECTED[6] = {{ {', '.join(data['tray_close_exp'])} }};",
-        f"inline constexpr uint8_t TRAY_CLOSE_REPLACEMENT[6] = {{ {', '.join(data['tray_close_rep'])} }};",
-        "",
-        "enum class Service : uint8_t {",
-        *[f"    {s}," for s in SERVICES],
+        "enum class service : uint8_t {",
+        *[f"    {s}," for s in services],
         "};",
         "",
-        "struct Import {",
+        "struct import {",
         "    const char* module;",
         "    const char* symbol;",
         "    uint32_t slot_rva;",
         "};",
         "",
-        "struct Rule {",
+        "struct rule {",
         "    int32_t fault;",
         "    uint32_t ret_rva;",
         "    uint32_t rcx_match;",
         "    bool rcx_required;",
-        "    Service service;",
+        "    service service_id;",
         "    uint32_t ok_rax;",
         "};",
         "",
-        f"inline constexpr size_t IMPORT_COUNT = {len(data['imports'])};",
-        f"inline constexpr size_t RULE_COUNT = {len(data['rules'])};",
+        f"inline constexpr size_t import_count = {len(data['imports'])};",
+        f"inline constexpr size_t rule_count = {len(data['rules'])};",
         "",
-        "extern const Import IMPORTS[IMPORT_COUNT];",
-        "extern const Rule RULES[RULE_COUNT];",
-        "extern const uint8_t CHALLENGE[128];",
+        "extern const import imports[import_count];",
+        "extern const rule rules[rule_count];",
+        "extern const uint8_t challenge[128];",
         "",
         "size_t import_modules();",
-        "const char* service_name(Service s);",
+        "const char* service_name(service s);",
         "",
-        "} // namespace profile",
+        "}",
         "",
     ])
-
     cpp_lines = [
-        "// @generated by tools/gen_profile_cpp.py; do not edit.",
         '#include "profile.hpp"',
         "",
         "namespace profile {",
         "",
-        "const Import IMPORTS[IMPORT_COUNT] = {",
+        "const import imports[import_count] = {",
     ]
     for mod, sym, rva in data["imports"]:
         cpp_lines.append(f'    {{ "{mod}", "{sym}", {rva} }},')
-    cpp_lines.extend(["};", "", "const Rule RULES[RULE_COUNT] = {"])
+    cpp_lines.extend(["};", "", "const rule rules[rule_count] = {"])
     for fault, ret_rva, rcx_match, rcx_req, svc, ok_rax in data["rules"]:
-        cpp_lines.append(f"    {{ {fault}, {ret_rva}, {rcx_match}, {rcx_req}, Service::{svc}, {ok_rax} }},")
-    cpp_lines.extend(["};", "", "const uint8_t CHALLENGE[128] = {"])
+        cpp_lines.append(f"    {{ {fault}, {ret_rva}, {rcx_match}, {rcx_req}, service::{svc}, {ok_rax} }},")
+    cpp_lines.extend(["};", "", "const uint8_t challenge[128] = {"])
     challenge = data["challenge"]
     for i in range(0, len(challenge), 16):
         cpp_lines.append("    " + ", ".join(challenge[i:i + 16]) + ",")
@@ -344,8 +512,8 @@ def emit_cpp(data: dict, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
         "size_t import_modules() {",
         "    uint64_t seen[64]{};",
         "    size_t n = 0;",
-        "    for (size_t i = 0; i < IMPORT_COUNT; ++i) {",
-        "        const char* m = IMPORTS[i].module;",
+        "    for (size_t i = 0; i < import_count; ++i) {",
+        "        const char* m = imports[i].module;",
         "        uint64_t hash = 0xcbf29ce484222325ULL;",
         "        for (size_t j = 0; m[j] != '\\0'; ++j) {",
         "            hash = (hash ^ static_cast<uint64_t>(static_cast<uint8_t>(m[j]))) * 0x100000001b3ULL;",
@@ -362,30 +530,31 @@ def emit_cpp(data: dict, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
         "    return n;",
         "}",
         "",
-        "const char* service_name(Service s) {",
+        "const char* service_name(service s) {",
         "    switch (s) {",
-        *[f'        case Service::{s}: return "{s}";' for s in SERVICES],
+        *[f'        case service::{s}: return "{s}";' for s in services],
         "    }",
-        '    return "Unknown";',
+        '    return "unknown";',
         "}",
         "",
-        f"static_assert(IMPORT_COUNT == {len(data['imports'])});",
-        f"static_assert(RULE_COUNT == {len(data['rules'])});",
+        f"static_assert(import_count == {len(data['imports'])});",
+        f"static_assert(rule_count == {len(data['rules'])});",
         "",
-        "} // namespace profile",
+        "}",
         "",
     ])
-
+    offsets_path.parent.mkdir(parents=True, exist_ok=True)
+    offsets_path.write_text("\n".join(offsets_lines), encoding="utf-8")
     out_hpp.parent.mkdir(parents=True, exist_ok=True)
     out_hpp.write_text("\n".join(hpp_lines), encoding="utf-8")
     out_cpp.write_text("\n".join(cpp_lines), encoding="utf-8")
-
-    build_ver = dict(data["str_consts"]).get("CLIENT_BUILD")
+    build_ver = dict(data["str_consts"]).get("client_build")
     if rc_path.is_file() and build_ver:
         rc_text = rc_path.read_text(encoding="utf-8")
         rc_text = re.sub(r'(VALUE "FileVersion",\s*)"[^"]*"', rf'\1"{build_ver}"', rc_text)
         rc_text = re.sub(r'(VALUE "ProductVersion",\s*)"[^"]*"', rf'\1"{build_ver}"', rc_text)
         rc_path.write_text(rc_text, encoding="utf-8")
+
 
 
 def resolve_ordinal(dll_name: str, ordinal: int) -> str:
@@ -448,7 +617,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
                 return raw + (rva - va)
         return None
 
-    # Auto-discover live EXE if not supplied
+
     if not live_path:
         ver_m = re.search(r"([0-9a-f]{16})", exe_path.name)
         if ver_m:
@@ -482,7 +651,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
         cb, _ = extract_version_string(lb)
         if cb != "0.0.0.0":
             client_build = cb
-        # Live EXE import directory (.byfron -> RobloxPlayerBeta.dll!run)
+
         limp_va, _ = struct.unpack_from("<II", lb, le + 24 + 120)
         for _, (va, vs, raw, rs) in lpe["sections"].items():
             if va <= limp_va < va + max(vs, rs):
@@ -492,7 +661,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
                 break
 
     seen_slots = {rva for _, _, rva in imports}
-    # Parse decrypted EXE import directory
+
     imp_va, _ = struct.unpack_from("<II", b, e + 24 + 120)
     ioff = rva_off(imp_va)
     while ioff is not None:
@@ -520,29 +689,29 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
             slot_rva += 8
         ioff += 20
 
-    # AOB helper (regex over .text bytes)
+
     def find_unique(pattern: bytes, label: str) -> int:
         ms = list(re.finditer(pattern, text, re.S))
         if len(ms) != 1:
             raise RuntimeError(f"AOB '{label}' matched {len(ms)} times (expected 1)")
         return t_va + ms[0].start()
 
-    png_rva = find_unique(re.escape(bytes.fromhex("448B6DAF450BEA")), "PNG")
+    png_rva = find_unique(re.escape(bytes.fromhex("448B6DAF450BEA")), "png")
     lua_rva = find_unique(
         re.escape(bytes.fromhex("40534883EC30488BDA488BD18B81")) + b".{4}" + re.escape(bytes.fromhex("9083F803")),
-        "LUA",
+        "lua",
     )
     id_rva = find_unique(
         re.escape(bytes.fromhex("48895C242055565741564157488D6C24F04881EC100100000F29B42400010000488B05")) + b".{4}" + re.escape(bytes.fromhex("4833C4")),
-        "IDENTITY",
+        "identity",
     )
-    tls0 = find_unique(re.escape(bytes.fromhex("8D42FF83F8010F86")) + b".{4}" + re.escape(bytes.fromhex("C3CCCCCC")), "TLS0")
-    tls1 = find_unique(re.escape(bytes.fromhex("83FA02756048895C2408574883EC208B0D")) + b".{4}" + re.escape(bytes.fromhex("65488B")), "TLS1")
+    tls0 = find_unique(re.escape(bytes.fromhex("8D42FF83F8010F86")) + b".{4}" + re.escape(bytes.fromhex("C3CCCCCC")), "tls0")
+    tls1 = find_unique(re.escape(bytes.fromhex("83FA02756048895C2408574883EC208B0D")) + b".{4}" + re.escape(bytes.fromhex("65488B")), "tls1")
     tls2 = find_unique(
         re.escape(bytes.fromhex("488BC44889580848896810488970184889782041564883EC2083FA03740485D275678B0D")) + b".{4}" + re.escape(bytes.fromhex("65488B")),
-        "TLS2",
+        "tls2",
     )
-    tls3 = find_unique(re.escape(bytes.fromhex("85D2740583FA037505E9")) + b".{4}" + re.escape(bytes.fromhex("C3CC")), "TLS3")
+    tls3 = find_unique(re.escape(bytes.fromhex("85D2740583FA037505E9")) + b".{4}" + re.escape(bytes.fromhex("C3CC")), "tls3")
 
     mux_ms = list(re.finditer(re.escape(bytes.fromhex("E8")) + b".{4}" + re.escape(bytes.fromhex("488B05")) + b".{4}" + re.escape(bytes.fromhex("4889842418020000")), text, re.S))
     mux_rva = 0
@@ -550,7 +719,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
         mux_off = mux_ms[0].start() + 5
         mux_rva = (t_va + mux_off + 7) + struct.unpack_from("<i", text, mux_off + 3)[0]
 
-    # Heartbeat string in .rdata + RAW_TASKSCHEDULER via Heartbeat xref
+
     hb_m = b.find(b"Heartbeat\x00\x00\x00\x00\x00\x00\x00PreAnima")
     heartbeat_name = 0
     for _, (va, vs, raw, rs) in pe["sections"].items():
@@ -594,7 +763,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
                     if raw_taskscheduler != 0:
                         break
 
-    # 18 Service rules: FF 15 <disp32> EB 05 B8 01 00 00 00
+
     svc_pat = bytes.fromhex("EB05B801000000")
     tgts = Counter()
     sites = []
@@ -642,20 +811,20 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
 
         ok_rax = "0x00000000"
         if fault == -12:
-            svc = "Timing1"
+            svc = "timing_1"
         elif fault == -9:
-            svc = "Notice1"
+            svc = "notice_1"
         elif fault == -11 and rcx_match == 1:
-            svc = "Challenge1"
+            svc = "challenge_1"
         elif fault == -11 and rcx_match == 5:
-            svc = f"Records{rec_idx}"
+            svc = f"records_{rec_idx}"
             rec_idx += 1
         elif fault == -7 or (fault == -3 and cb_idx == 5):
-            svc = f"Callbacks{cb_idx}"
+            svc = f"callbacks_{cb_idx}"
             cb_idx += 1
             ok_rax = "0xD3A84AB4"
         else:
-            svc = f"Acknowledge{ack_idx}"
+            svc = f"acknowledge_{ack_idx}"
             ack_idx += 1
         rules.append((str(fault), f"0x{rva:08X}", str(rcx_match), rcx_req, svc, ok_rax))
 
@@ -681,49 +850,49 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
 
     return {
         "str_consts": [
-            ("CLIENT_VERSION", client_version),
-            ("CLIENT_BUILD", client_build),
-            ("SOURCE_SHA256", source_sha),
-            ("TRAP_PAYLOAD_SHA256", source_sha),
-            ("PAYLOAD_RESTORE_SHA256", payload_sha),
-            ("PAYLOAD_ARCHIVE", "payload.zst"),
+            ("client_version", client_version),
+            ("client_build", client_build),
+            ("source_sha256", source_sha),
+            ("trap_payload_sha256", source_sha),
+            ("payload_restore_sha256", payload_sha),
+            ("payload_archive", "payload.zst"),
         ],
         "bool_consts": [
-            ("PROTECTED_SERVICES_VERIFIED", "false"),
-            ("SERVICE_SUCCESS_VALUES_VERIFIED", "false"),
-            ("TLS_CALLBACK_ORDER_VERIFIED", "false"),
-            ("CHALLENGE_CONSTANTS_VERIFIED", "false"),
-            ("ORIGINAL_HOST_HEADERS_VERIFIED", "false"),
-            ("RUNTIME_VERIFIED", "false"),
+            ("protected_services_verified", "false"),
+            ("service_success_values_verified", "false"),
+            ("tls_callback_order_verified", "false"),
+            ("challenge_constants_verified", "false"),
+            ("original_host_headers_verified", "false"),
+            ("runtime_verified", "false"),
         ],
         "u32_consts": [
-            ("DECRYPTED_IMAGE_SIZE", hx32(pe["size_of_image"])),
-            ("IMAGE_SIZE", hx32(image_size)),
-            ("ORIGINAL_ENTRY", hx32(original_entry)),
-            ("IMAGE_TIMESTAMP", hx32(image_timestamp)),
-            ("TEXT_RVA", hx32(t_va)),
-            ("TEXT_MAP", hx32(t_raw_sz)),
-            ("PAYLOAD_TEXT", hx32(t_raw_sz)),
-            ("PROFILE_PAD_BYTES", "0x00000200"),
-            ("UNWIND_RVA", hx32(p_va)),
-            ("UNWIND_COUNT", hx32(unwind_count)),
-            ("LUA_RVA", hx32(lua_rva)),
-            ("PNG_RVA", hx32(png_rva)),
-            ("IDENTITY_RVA", hx32(id_rva)),
-            ("MUX_RVA", hx32(mux_rva)),
-            ("PROXY_RVA", "0x00000000"),
-            ("RAW_TASKSCHEDULER", hx32(raw_taskscheduler)),
-            ("HEARTBEAT_NAME", hx32(heartbeat_name)),
-            ("JOB_START", "0x000000C8"),
-            ("HEARTBEAT_NAME_OFFSET", "0x00000018"),
-            ("RESTORED_ENTRY", hx32(restored_entry)),
-            ("WATERMARK_ENTRY", hx32(watermark_entry)),
-            ("TEXT_VSIZE", hx32(t_vsize)),
-            ("TEXT_PAD", "TEXT_MAP - TEXT_VSIZE"),
-            ("UNWIND_SIZE", "UNWIND_COUNT * 12"),
-            ("PAYLOAD_SIZE", "TEXT_MAP + 8 + UNWIND_SIZE"),
+            ("decrypted_image_size", hx32(pe["size_of_image"])),
+            ("image_size", hx32(image_size)),
+            ("original_entry", hx32(original_entry)),
+            ("image_timestamp", hx32(image_timestamp)),
+            ("text_rva", hx32(t_va)),
+            ("text_map", hx32(t_raw_sz)),
+            ("payload_text", hx32(t_raw_sz)),
+            ("profile_pad_bytes", "0x00000200"),
+            ("unwind_rva", hx32(p_va)),
+            ("unwind_count", hx32(unwind_count)),
+            ("lua_rva", hx32(lua_rva)),
+            ("png_rva", hx32(png_rva)),
+            ("identity_rva", hx32(id_rva)),
+            ("mux_rva", hx32(mux_rva)),
+            ("proxy_rva", "0x00000000"),
+            ("raw_taskscheduler", hx32(raw_taskscheduler)),
+            ("heartbeat_name", hx32(heartbeat_name)),
+            ("job_start", "0x000000C8"),
+            ("heartbeat_name_offset", "0x00000018"),
+            ("restored_entry", hx32(restored_entry)),
+            ("watermark_entry", hx32(watermark_entry)),
+            ("text_vsize", hx32(t_vsize)),
+            ("text_pad", "text_map - text_vsize"),
+            ("unwind_size", "unwind_count * 12"),
+            ("payload_size", "text_map + 8 + unwind_size"),
         ],
-        "u64_consts": [("PAYLOAD_COUNT", "UNWIND_COUNT")],
+        "u64_consts": [("payload_count", "unwind_count")],
         "tls_rvas": [hx32(tls0), hx32(tls1), hx32(tls2), hx32(tls3)],
         "text_head": text_head,
         "png_expected": ["0x44", "0x8B", "0x6D", "0xAF", "0x45", "0x0B", "0xEA"],
@@ -743,7 +912,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Generate C++ profile from hyperion*.hpp or profile.rs")
     ap.add_argument("input", type=Path, help="Path to hyperion*.hpp or profile.rs")
     ap.add_argument("--exe", type=Path, default=None, help="Decrypted EXE for .text/.pdata/entry extraction")
-    ap.add_argument("--live", type=Path, default=None, help="Live EXE for IMAGE_TIMESTAMP and TEXT_HEAD")
+    ap.add_argument("--live", type=Path, default=None, help="Live EXE for image_timestamp and text_head")
     args = ap.parse_args()
 
     src_path = args.input.resolve()
@@ -758,11 +927,12 @@ def main() -> int:
     else:
         data = parse_hyperion_hpp(src_path.read_text(encoding="utf-8"), args.exe, args.live)
 
+    offsets_path = cpp_root / "include" / "offsets.hxx"
     out_hpp = cpp_root / "include" / "profile.hpp"
     out_cpp = cpp_root / "src" / "profile.cpp"
     rc_path = cpp_root / "res" / "version.rc"
-    emit_cpp(data, out_hpp, out_cpp, rc_path)
-    print(f"Generated {out_hpp} and {out_cpp} ({len(data['imports'])} imports, {len(data['rules'])} rules)")
+    emit_cpp(data, offsets_path, out_hpp, out_cpp, rc_path)
+    print(f"generated {offsets_path} {out_hpp} and {out_cpp} ({len(data['imports'])} imports, {len(data['rules'])} rules)")
     return 0
 
 

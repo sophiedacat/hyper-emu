@@ -5,6 +5,7 @@
 #include "hwid.hpp"
 #include "image.hpp"
 #include "probes.hpp"
+#include "offsets.hxx"
 #include "profile.hpp"
 #include "services.hpp"
 #include "state.hpp"
@@ -20,14 +21,14 @@ namespace init {
 
 namespace {
 
-using TlsCallback = void(WINAPI*)(PVOID, DWORD, PVOID);
-using ClientEntry = DWORD(WINAPI*)();
+using tls_callback = void(WINAPI*)(PVOID, DWORD, PVOID);
+using client_entry = DWORD(WINAPI*)();
 
 std::atomic<int> g_prep_once{0};
 std::atomic<int> g_crash_seen{0};
 
 uint8_t* peb() {
-    return reinterpret_cast<uint8_t*>(__readgsqword(0x60));
+    return reinterpret_cast<uint8_t*>(__readgsqword(offsets::peb::peb_address));
 }
 
 void unlink_entry(LIST_ENTRY* entry) {
@@ -41,15 +42,15 @@ void unlink_entry(LIST_ENTRY* entry) {
 void scrub_peb() {
     uint8_t* p = peb();
     if (!p) return;
-    p[0x02] = 0; // BeingDebugged
-    auto* nt_global_flag = reinterpret_cast<uint32_t*>(p + 0xBC);
+    p[offsets::peb::being_debugged] = 0;
+    auto* nt_global_flag = reinterpret_cast<uint32_t*>(p + offsets::peb::nt_global_flag);
     *nt_global_flag &= ~0x70u;
 }
 
 bool list_has_base(LIST_ENTRY* head, uintptr_t base) {
     LIST_ENTRY* cur = head->Flink;
     while (cur && cur != head) {
-        uintptr_t entry_base = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<const uint8_t*>(cur) + 0x30);
+        uintptr_t entry_base = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<const uint8_t*>(cur) + offsets::peb::ldr_entry_dll_base);
         if (entry_base == base) return true;
         cur = cur->Flink;
     }
@@ -59,19 +60,14 @@ bool list_has_base(LIST_ENTRY* head, uintptr_t base) {
 bool peb_has_module(uintptr_t base) {
     uint8_t* p = peb();
     if (!p) return false;
-    uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + 0x18);
+    uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + offsets::peb::ldr);
     if (!ldr) return false;
-    return list_has_base(reinterpret_cast<LIST_ENTRY*>(ldr + 0x10), base);
+    return list_has_base(reinterpret_cast<LIST_ENTRY*>(ldr + offsets::peb::ldr_in_memory_order_module_list), base);
 }
 
-// Offsets inside LDR_DATA_TABLE_ENTRY as x64 ntdll lays it out.
-constexpr uintptr_t LDR_ENTRY_DLL_BASE = 0x30;
-constexpr uintptr_t LDR_ENTRY_ENTRY_POINT = 0x38;
-constexpr uintptr_t LDR_ENTRY_SIZE_OF_IMAGE = 0x40;
-constexpr uintptr_t LDR_DATA_IN_LOAD_ORDER = 0x10;
 
-using LdrpModuleEntryFn = uintptr_t(WINAPI*)(uintptr_t ldr, PVOID dll_name, PVOID file_name, PVOID flags);
-using LdrGetHandleFn = NTSTATUS(WINAPI*)(PWSTR name, PULONG flags, PVOID path, PHANDLE out);
+using ldrp_module_entry_fn = uintptr_t(WINAPI*)(uintptr_t ldr, PVOID dll_name, PVOID file_name, PVOID flags);
+using ldr_get_handle_fn = NTSTATUS(WINAPI*)(PWSTR name, PULONG flags, PVOID path, PHANDLE out);
 
 bool module_file_present(const wchar_t* path, DWORD& err_out) {
     HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -128,23 +124,23 @@ void collect_module_paths(std::vector<std::wstring>& out, bool& has_dir_mods) {
         }
     }
 
-    const wchar_t* spec = config::module_dll();
-    bool is_default_single = (_wcsicmp(spec, config::MODULE_DLL) == 0);
     std::vector<std::wstring> cfg_paths;
-    for (const auto& entry : config::parse_module_list(spec)) {
+    {
+        const wchar_t* entry = config::module_dll;
+        size_t entry_len = wcslen(entry);
         std::wstring full_s;
-        if (is_abs_path(entry.c_str(), entry.size())) {
-            full_s = entry;
+        if (is_abs_path(entry, entry_len)) {
+            full_s.assign(entry, entry_len);
         } else {
-            auto joined = util::path(d, dlen, entry.c_str(), entry.size());
+            auto joined = util::path(d, dlen, entry, entry_len);
             if (!joined.empty()) full_s.assign(joined.data());
         }
         if (!full_s.empty() && full_s.size() < MAX_PATH && !has_path_ci(out, full_s)) {
             DWORD tmp_err = 0;
-            if (is_default_single && has_dir_mods && !module_file_present(full_s.c_str(), tmp_err)) {
-                continue;
+            if (!has_dir_mods || _wcsicmp(config::module_dll, L"module.dll") != 0 ||
+                module_file_present(full_s.c_str(), tmp_err)) {
+                cfg_paths.push_back(full_s);
             }
-            cfg_paths.push_back(full_s);
         }
     }
     out.insert(out.begin(), cfg_paths.begin(), cfg_paths.end());
@@ -192,15 +188,13 @@ DWORD WINAPI lod(LPVOID) {
             continue;
         }
         detlog::trace_fmt("lod: module=%p", mod);
-        if (config::stealth()) {
+        if (config::stealth) {
             hide_module(mod);
             uintptr_t hbase = 0;
             size_t hsize = 0;
             state::hidden_module(hbase, hsize);
-            // hide_module covers the header of what the loader mapped. A module
-            // that builds its own view leaves more of itself mapped than that,
-            // and so does every other helper we load beside it. Sweep them all:
-            // one module left visible spoils the chain the rest of them built.
+
+
             size_t swept = 0;
             for (const auto& other : existing) {
                 if (state::register_image(other.c_str())) ++swept;
@@ -232,12 +226,12 @@ DWORD WINAPI lod(LPVOID) {
     return 0;
 }
 
-} // namespace
+}
 
 bool shim_module_list() {
     uint8_t* p = peb();
     if (!p) return false;
-    uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + 0x18);
+    uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + offsets::peb::ldr);
     if (!ldr) return false;
 
     uintptr_t self = reinterpret_cast<uintptr_t>(state::this_module());
@@ -248,44 +242,38 @@ bool shim_module_list() {
 
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     if (!ntdll) return false;
-    auto ldrp_load = reinterpret_cast<LdrpModuleEntryFn>(GetProcAddress(ntdll, "LdrpLoadDll"));
-    auto get_handle = reinterpret_cast<LdrGetHandleFn>(GetProcAddress(ntdll, "LdrGetDllHandle"));
+    auto ldrp_load = reinterpret_cast<ldrp_module_entry_fn>(GetProcAddress(ntdll, "LdrpLoadDll"));
+    auto get_handle = reinterpret_cast<ldr_get_handle_fn>(GetProcAddress(ntdll, "LdrGetDllHandle"));
     if (!ldrp_load || !get_handle) return false;
 
     wchar_t self_path[MAX_PATH]{};
     DWORD n = GetModuleFileNameW(reinterpret_cast<HMODULE>(self), self_path, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return false;
 
-    // Anchor on our own file, loaded through the path the client used. Its entry
-    // is still linked, so ntdll can find the list without scanning for us.
+
     HANDLE anchor = nullptr;
     ULONG flags = 0;
     if (get_handle(nullptr, &flags, self_path, &anchor) != 0 || !anchor) return false;
 
-    // Loads through ntdll's own path so the new entry lands in the list we just
-    // unlinked ourselves from: the loader still holds its head, not our links.
+
     uintptr_t added = ldrp_load(reinterpret_cast<uintptr_t>(ldr), self_path, self_path, nullptr);
     if (added == 0) return false;
 
-    // The fresh entry inherits the name buffer of the module it replaced, so a
-    // lookup by name resolves to it and only its base gives us away. Rewrite the
-    // addresses; drop the unwind and export metadata that would point at us.
-    auto* entry = reinterpret_cast<uint8_t*>(added);
-    *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_DLL_BASE) = hidden_base;
-    *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_ENTRY_POINT) = 0;
 
-    // ntdll unloads from these entries later on. Keep them out of any later
-    // write: the allocation ntdll handed us belongs to us now.
-    state::add_hidden_region(reinterpret_cast<uintptr_t>(entry), LDR_ENTRY_SIZE_OF_IMAGE + 0x10);
+    auto* entry = reinterpret_cast<uint8_t*>(added);
+    *reinterpret_cast<uintptr_t*>(entry + offsets::peb::ldr_entry_dll_base) = hidden_base;
+    *reinterpret_cast<uintptr_t*>(entry + offsets::peb::ldr_entry_entry_point) = 0;
+
+
+    state::add_hidden_region(reinterpret_cast<uintptr_t>(entry), offsets::peb::ldr_entry_size_of_image + 0x10);
     return true;
 }
 
 namespace {
 
-// A crash must not pop the stock "program stopped working" box: it holds the
-// process open and the dialog is the first thing a user is told to close.
+
 void suppress_crash_dialog() {
-    if (config::win_crash_dialog()) return;
+    if (config::win_crash_dialog) return;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 }
 
@@ -352,7 +340,7 @@ DWORD WINAPI svc_report(LPVOID) {
                       detlog::det_heat(), detlog::det_events(), detlog::det_rate_drop(),
                       static_cast<unsigned long long>(handle), static_cast<unsigned long long>(bytes), fail_cnt, err);
 
-    if (fails != 0 || __popcnt(probe) != static_cast<int>(profile::RULE_COUNT)) {
+    if (fails != 0 || __popcnt(probe) != static_cast<int>(profile::rule_count)) {
         detlog::trace_fmt("boot: svc self incomplete rules=%d fails=%u", __popcnt(probe), fails);
     }
 
@@ -377,9 +365,9 @@ void spawn_svc_report() {
 }
 
 bool ep_with_base(uint8_t* base) {
-    uint8_t* old_addr = base + profile::ORIGINAL_ENTRY;
+    uint8_t* old_addr = base + offsets::entry::original_entry;
     uint8_t* site = old_addr - 4;
-    uint8_t* target = base + profile::RESTORED_ENTRY;
+    uint8_t* target = base + offsets::entry::restored_entry;
 
     if (!util::jmp_rel(site, target, PAGE_EXECUTE_READ)) {
         detlog::trace_fmt("ep: jmp_rel fail site=%p target=%p err=%lu", site, target, GetLastError());
@@ -396,7 +384,7 @@ bool ep_with_base(uint8_t* base) {
     return true;
 }
 
-} // namespace
+}
 
 void hide_module(HMODULE module) {
     if (!module) return;
@@ -413,16 +401,16 @@ void hide_module(HMODULE module) {
 
     uint8_t* p = peb();
     if (p) {
-        uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + 0x18);
+        uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + offsets::peb::ldr);
         if (ldr) {
-            auto* head = reinterpret_cast<LIST_ENTRY*>(ldr + 0x10);
+            auto* head = reinterpret_cast<LIST_ENTRY*>(ldr + offsets::peb::ldr_in_memory_order_module_list);
             LIST_ENTRY* cur = head->Flink;
             while (cur && cur != head) {
                 auto* entry_bytes = reinterpret_cast<uint8_t*>(cur);
-                if (*reinterpret_cast<const uintptr_t*>(entry_bytes + 0x30) == base) {
+                if (*reinterpret_cast<const uintptr_t*>(entry_bytes + offsets::peb::ldr_entry_dll_base) == base) {
                     unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes));
-                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x10));
-                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x20));
+                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + offsets::peb::ldr_entry_in_memory_order_links));
+                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + offsets::peb::ldr_entry_in_initialization_order_links));
                     break;
                 }
                 cur = cur->Flink;
@@ -430,7 +418,7 @@ void hide_module(HMODULE module) {
         }
     }
 
-    if (config::stealth() && hdr_size > 0) {
+    if (config::stealth && hdr_size > 0) {
         size_t wipe = std::min<size_t>(hdr_size, 0x1000);
         util::wr_zero(reinterpret_cast<uint8_t*>(base), wipe, PAGE_READONLY);
     }
@@ -439,7 +427,7 @@ void hide_module(HMODULE module) {
 bool ep_a(const void* target) {
     uint8_t* base = state::base();
     if (!base || !target) return false;
-    uint8_t* at = base + profile::ORIGINAL_ENTRY;
+    uint8_t* at = base + offsets::entry::original_entry;
     auto jmp = util::jmp_abs(target);
     return util::wr(at, jmp.data(), jmp.size(), PAGE_EXECUTE_READ) && util::cfg(at);
 }
@@ -461,7 +449,7 @@ bool stack(void* old_addr, void* new_addr) {
     uint64_t a = reinterpret_cast<uintptr_t>(old_addr);
     uint64_t b = reinterpret_cast<uintptr_t>(new_addr);
     uint64_t cur = reinterpret_cast<uintptr_t>(_AddressOfReturnAddress());
-    uint64_t top = __readgsqword(0x08);
+    uint64_t top = __readgsqword(offsets::peb::stack_base);
 
     cur = (cur + 7) & ~7ULL;
     if (a == 0 || b == 0 || top == 0 || cur >= top || (top - cur) > 0x10000000ULL) {
@@ -529,15 +517,15 @@ bool init() {
 
     uint64_t tok = 0;
     if (!image::token(tok)) return fail("FAIL token", 0xE00C);
-    if (config::mux_write()) {
-        if (!util::poke(base + profile::MUX_RVA, reinterpret_cast<const uint8_t*>(&tok), sizeof(tok))) {
+    if (config::mux_write) {
+        if (!util::poke(base + offsets::mux::rva, reinterpret_cast<const uint8_t*>(&tok), sizeof(tok))) {
             return fail("FAIL mux", 0xE011);
         }
         detlog::trace("ok mux");
     }
 
-    auto* table = reinterpret_cast<PRUNTIME_FUNCTION>(base + profile::UNWIND_RVA);
-    if (!RtlAddFunctionTable(table, profile::UNWIND_COUNT, reinterpret_cast<DWORD64>(base))) {
+    auto* table = reinterpret_cast<PRUNTIME_FUNCTION>(base + offsets::unwind::unwind_rva);
+    if (!RtlAddFunctionTable(table, offsets::unwind::unwind_count, reinterpret_cast<DWORD64>(base))) {
         return fail("FAIL unwind", 0xE00D);
     }
     if (!ep_a(reinterpret_cast<const void*>(&entry))) {
@@ -554,13 +542,13 @@ bool prep() {
         return true;
     }
 
-    if (config::stealth()) scrub_peb();
+    if (config::stealth) scrub_peb();
 
     uint8_t* base = state::base();
-    if (config::tls_enable()) {
-        for (uint32_t rva : profile::TLS_RVAS) {
+    if (config::tls_enable) {
+        for (uint32_t rva : offsets::tls::rvas) {
             if (rva == 0) continue;
-            auto cb = reinterpret_cast<TlsCallback>(base + rva);
+            auto cb = reinterpret_cast<tls_callback>(base + rva);
             cb(base, DLL_THREAD_ATTACH, nullptr);
         }
     }
@@ -579,10 +567,10 @@ bool prep() {
     detlog::trace(probes::nt_selftest(base) ? "nt ok" : "nt fail");
     detlog::trace(hwid::selftest(base) ? "hwid ioctl ok" : "hwid ioctl fail");
 
-    if (config::stealth()) {
+    if (config::stealth) {
         hide_module(static_cast<HMODULE>(state::this_module()));
-        // Without this the list ends at the entry before us and everything that
-        // walks it stops there: the client would see fewer modules than it loads.
+
+
         shim_module_list();
     }
 
@@ -592,7 +580,7 @@ bool prep() {
     detlog::start_debug_console();
     violation::spawn();
 
-    if (config::load_module()) {
+    if (config::load_module) {
         detlog::set_module_status("pending", 0);
         HANDLE t = CreateThread(nullptr, 0, lod, nullptr, 0, nullptr);
         if (t) CloseHandle(t);
@@ -627,7 +615,7 @@ DWORD WINAPI entry(LPVOID) {
     }
     detlog::trace("ok ep");
     uint8_t* base = state::base();
-    auto func = reinterpret_cast<ClientEntry>(base + profile::RESTORED_ENTRY);
+    auto func = reinterpret_cast<client_entry>(base + offsets::entry::restored_entry);
     DWORD code = 0;
     __try {
         code = func();
@@ -639,4 +627,4 @@ DWORD WINAPI entry(LPVOID) {
     return code;
 }
 
-} // namespace init
+}

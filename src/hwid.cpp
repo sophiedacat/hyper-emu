@@ -1,7 +1,7 @@
 #include "hwid.hpp"
 #include "config.hpp"
 #include "detlog.hpp"
-#include "profile.hpp"
+#include "offsets.hxx"
 #include "state.hpp"
 #include "util.hpp"
 #include "win.hpp"
@@ -15,15 +15,15 @@ namespace hwid {
 
 namespace {
 
-using RegQExAFn = LSTATUS(WINAPI*)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
-using RegQExWFn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
-using RegGetWFn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-using FirmwareFn = UINT(WINAPI*)(DWORD, DWORD, PVOID, DWORD);
-using AdaptersFn = ULONG(WINAPI*)(ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
-using VolInfoFn = BOOL(WINAPI*)(LPCWSTR, LPWSTR, DWORD, LPDWORD, LPDWORD, LPDWORD, LPWSTR, DWORD);
-using DeviceIoFn = BOOL(WINAPI*)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
-using CompNameFn = BOOL(WINAPI*)(LPWSTR, LPDWORD);
-using SetupIdFn = BOOL(WINAPI*)(PVOID, PVOID, PWSTR, DWORD, PDWORD);
+using reg_q_ex_a_fn = LSTATUS(WINAPI*)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+using reg_q_ex_w_fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+using reg_get_w_fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+using firmware_fn = UINT(WINAPI*)(DWORD, DWORD, PVOID, DWORD);
+using adapters_fn = ULONG(WINAPI*)(ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
+using vol_info_fn = BOOL(WINAPI*)(LPCWSTR, LPWSTR, DWORD, LPDWORD, LPDWORD, LPDWORD, LPWSTR, DWORD);
+using device_io_fn = BOOL(WINAPI*)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+using comp_name_fn = BOOL(WINAPI*)(LPWSTR, LPDWORD);
+using setup_id_fn = BOOL(WINAPI*)(PVOID, PVOID, PWSTR, DWORD, PDWORD);
 
 std::atomic<void*> g_reg_qexa{nullptr};
 std::atomic<void*> g_reg_qexw{nullptr};
@@ -33,23 +33,23 @@ std::atomic<void*> g_device_io{nullptr};
 std::atomic<void*> g_comp_name{nullptr};
 std::atomic<void*> g_setup_id{nullptr};
 
-constexpr uint32_t SALT_GUID = 0x4D475549u;
-constexpr uint32_t SALT_VOLUME = 0x564F4C31u;
-constexpr uint32_t SALT_NAME = 0x434F4D50u;
-constexpr uint32_t SALT_DISK = 0x4449534Bu;
-constexpr uint32_t SALT_SETUP = 0x53455455u;
-constexpr DWORD IOCTL_STORAGE_QUERY_PROPERTY_VAL = 0x002D1400u;
+constexpr uint32_t salt_guid = 0x4D475549u;
+constexpr uint32_t salt_volume = 0x564F4C31u;
+constexpr uint32_t salt_name = 0x434F4D50u;
+constexpr uint32_t salt_disk = 0x4449534Bu;
+constexpr uint32_t salt_setup = 0x53455455u;
+constexpr DWORD ioctl_storage_query_property_val = 0x002D1400u;
 
-constexpr uint64_t SRC_FIRMWARE = 1;
-constexpr uint64_t SRC_ADAPTERS = 2;
-constexpr uint64_t SRC_VOLUME = 4;
-constexpr uint64_t SRC_DEVICE = 5;
-constexpr uint64_t SRC_NAME = 6;
-constexpr uint64_t SRC_SETUP = 7;
+constexpr uint64_t src_firmware = 1;
+constexpr uint64_t src_adapters = 2;
+constexpr uint64_t src_volume = 4;
+constexpr uint64_t src_device = 5;
+constexpr uint64_t src_name = 6;
+constexpr uint64_t src_setup = 7;
 
-constexpr char ALNUM[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-constexpr char HEX_LOWER[] = "0123456789abcdef";
-constexpr char HEX_UPPER[] = "0123456789ABCDEF";
+constexpr char alnum[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+constexpr char hex_lower[] = "0123456789abcdef";
+constexpr char hex_upper[] = "0123456789ABCDEF";
 
 uint8_t ascii_lower(uint8_t c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<uint8_t>(c + 32) : c;
@@ -111,8 +111,8 @@ void spoof_guid_str_a(uint8_t* buf, uint32_t cap, uint32_t salt) {
     if (braced) tmp[n++] = '{';
     for (size_t i = 0; i < 16; ++i) {
         if (i == 4 || i == 6 || i == 8 || i == 10) tmp[n++] = '-';
-        tmp[n++] = static_cast<uint8_t>(HEX_LOWER[b[i] >> 4]);
-        tmp[n++] = static_cast<uint8_t>(HEX_LOWER[b[i] & 0x0F]);
+        tmp[n++] = static_cast<uint8_t>(hex_lower[b[i] >> 4]);
+        tmp[n++] = static_cast<uint8_t>(hex_lower[b[i] & 0x0F]);
     }
     if (braced) tmp[n++] = '}';
     tmp[n] = '\0';
@@ -218,7 +218,7 @@ void fill_alnum(uint8_t* out, size_t len, uint32_t seed_val, uint32_t salt) {
     for (size_t i = 0; i < len; ++i) {
         if ((i & 3) == 0) util::xors(s);
         uint8_t byte = static_cast<uint8_t>(s >> ((i & 3) * 8));
-        out[i] = static_cast<uint8_t>(ALNUM[byte % 36]);
+        out[i] = static_cast<uint8_t>(alnum[byte % 36]);
     }
 }
 
@@ -235,10 +235,10 @@ uint32_t hash_wide(const wchar_t* text) {
 UINT WINAPI hook_firmware(DWORD provider, DWORD id, PVOID buf, DWORD len) {
     void* real = state::firmware();
     if (!real) return 0;
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_FIRMWARE, provider, id, 0);
-    UINT got = reinterpret_cast<FirmwareFn>(real)(provider, id, buf, len);
-    if (config::rand_hwid() && provider == 0x52534D42u && buf && got != 0 && got <= len) {
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_firmware, provider, id, 0);
+    UINT got = reinterpret_cast<firmware_fn>(real)(provider, id, buf, len);
+    if (config::rand_hwid && provider == 0x52534D42u && buf && got != 0 && got <= len) {
         smbios(static_cast<uint8_t*>(buf), got);
     }
     return got;
@@ -247,11 +247,11 @@ UINT WINAPI hook_firmware(DWORD provider, DWORD id, PVOID buf, DWORD len) {
 ULONG WINAPI hook_adapters(ULONG family, ULONG flags, PVOID reserved, PIP_ADAPTER_ADDRESSES buf, PULONG size) {
     ULONG cap = size ? *size : 0;
     void* real = state::adapters();
-    ULONG st = real ? reinterpret_cast<AdaptersFn>(real)(family, flags, reserved, buf, size)
+    ULONG st = real ? reinterpret_cast<adapters_fn>(real)(family, flags, reserved, buf, size)
                     : static_cast<ULONG>(ERROR_INVALID_FUNCTION);
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_ADAPTERS, family, flags, 0);
-    if (!config::rand_hwid() || st != 0 || !buf || !size || cap == 0) return st;
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_adapters, family, flags, 0);
+    if (!config::rand_hwid || st != 0 || !buf || !size || cap == 0) return st;
 
     uintptr_t lo = reinterpret_cast<uintptr_t>(buf);
     uintptr_t hi = lo + cap;
@@ -280,14 +280,14 @@ BOOL WINAPI hook_vol_info(LPCWSTR root, LPWSTR vol_name, DWORD vol_len, LPDWORD 
                           LPWSTR fs_name, DWORD fs_len) {
     void* real = g_vol_info.load(std::memory_order_acquire);
     if (!real) return FALSE;
-    BOOL ok = reinterpret_cast<VolInfoFn>(real)(root, vol_name, vol_len, serial, max_len, flags, fs_name, fs_len);
-    if (config::rand_hwid() && ok && serial) {
-        uint32_t s = state::seed() ^ hash_wide(root) ^ SALT_VOLUME;
+    BOOL ok = reinterpret_cast<vol_info_fn>(real)(root, vol_name, vol_len, serial, max_len, flags, fs_name, fs_len);
+    if (config::rand_hwid && ok && serial) {
+        uint32_t s = state::seed() ^ hash_wide(root) ^ salt_volume;
         util::xors(s);
         *serial = s;
     }
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_volume, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
     return ok;
 }
 
@@ -296,10 +296,10 @@ BOOL WINAPI hook_device_io(HANDLE device, DWORD code, LPVOID input, DWORD input_
     void* real = g_device_io.load(std::memory_order_acquire);
     if (!real) return FALSE;
     BOOL ok =
-        reinterpret_cast<DeviceIoFn>(real)(device, code, input, input_len, output, output_len, returned, overlapped);
-    if (code != IOCTL_STORAGE_QUERY_PROPERTY_VAL) return ok;
+        reinterpret_cast<device_io_fn>(real)(device, code, input, input_len, output, output_len, returned, overlapped);
+    if (code != ioctl_storage_query_property_val) return ok;
     DWORD bytes = returned ? std::min(*returned, output_len) : output_len;
-    if (config::rand_hwid() && ok && output && bytes >= 28) {
+    if (config::rand_hwid && ok && output && bytes >= 28) {
         auto* base = static_cast<uint8_t*>(output);
         uint32_t offset = 0;
         std::memcpy(&offset, base + 24, 4);
@@ -309,24 +309,24 @@ BOOL WINAPI hook_device_io(HANDLE device, DWORD code, LPVOID input, DWORD input_
             while (len < limit && base[offset + len] != 0)
                 ++len;
             if (len != 0 && len < limit) {
-                fill_alnum(base + offset, len, state::seed(), SALT_DISK ^ offset);
+                fill_alnum(base + offset, len, state::seed(), salt_disk ^ offset);
             }
         }
     }
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_DEVICE, code, static_cast<uint64_t>(ok), bytes);
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_device, code, static_cast<uint64_t>(ok), bytes);
     return ok;
 }
 
 BOOL WINAPI hook_comp_name(LPWSTR buf, LPDWORD size) {
     void* real = g_comp_name.load(std::memory_order_acquire);
     if (!real) return FALSE;
-    BOOL ok = reinterpret_cast<CompNameFn>(real)(buf, size);
-    if (config::rand_hwid() && ok && buf && size) {
+    BOOL ok = reinterpret_cast<comp_name_fn>(real)(buf, size);
+    if (config::rand_hwid && ok && buf && size) {
         size_t len = std::min<size_t>(*size, 31);
         if (len != 0) {
             uint8_t bytes[31]{};
-            fill_alnum(bytes, len, state::seed(), SALT_NAME);
+            fill_alnum(bytes, len, state::seed(), salt_name);
             static constexpr char prefix[] = "DESKTOP-";
             for (size_t i = 0; i < std::min<size_t>(len, 8); ++i) {
                 bytes[i] = static_cast<uint8_t>(prefix[i]);
@@ -337,16 +337,16 @@ BOOL WINAPI hook_comp_name(LPWSTR buf, LPDWORD size) {
             buf[len] = L'\0';
         }
     }
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_NAME, static_cast<uint64_t>(ok), size ? *size : 0, 0);
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_name, static_cast<uint64_t>(ok), size ? *size : 0, 0);
     return ok;
 }
 
 BOOL WINAPI hook_setup_instance_id(PVOID dev_info, PVOID dev_data, PWSTR id, DWORD buf_len, PDWORD required) {
     void* real = g_setup_id.load(std::memory_order_acquire);
     if (!real) return FALSE;
-    BOOL ok = reinterpret_cast<SetupIdFn>(real)(dev_info, dev_data, id, buf_len, required);
-    if (config::rand_hwid() && ok && id && buf_len != 0) {
+    BOOL ok = reinterpret_cast<setup_id_fn>(real)(dev_info, dev_data, id, buf_len, required);
+    if (config::rand_hwid && ok && id && buf_len != 0) {
         size_t cap = std::min<size_t>(buf_len, 1024);
         size_t len = 0;
         while (len < cap && id[len] != L'\0')
@@ -355,28 +355,28 @@ BOOL WINAPI hook_setup_instance_id(PVOID dev_info, PVOID dev_data, PWSTR id, DWO
         while (split > 0 && id[split - 1] != L'\\')
             --split;
         if (split > 0 && split < len) {
-            uint32_t s = state::seed() ^ SALT_SETUP ^ static_cast<uint32_t>(split);
+            uint32_t s = state::seed() ^ salt_setup ^ static_cast<uint32_t>(split);
             for (size_t i = split; i < len; ++i) {
                 uint32_t old = static_cast<uint32_t>(id[i]);
                 uint32_t rot = (old * 0x9E3779B9u);
                 rot = (rot << 5) | (rot >> 27);
                 s ^= rot;
                 s = (s * 0x85EBCA6Bu) ^ (s >> 13);
-                id[i] = static_cast<wchar_t>(HEX_UPPER[s & 15]);
+                id[i] = static_cast<wchar_t>(hex_upper[s & 15]);
             }
         }
     }
-    detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(ok), buf_len, 0);
+    detlog::det(detlog::det_source::hyperion, detlog::det_kind::hwid_read, detlog::det_verdict::observed,
+                emu_return_address(), src_setup, static_cast<uint64_t>(ok), buf_len, 0);
     return ok;
 }
 
 LSTATUS WINAPI hook_reg_qexa(HKEY key, LPCSTR value, LPDWORD reserved, LPDWORD kind, LPBYTE data, LPDWORD size) {
     void* real = g_reg_qexa.load(std::memory_order_acquire);
     LSTATUS st =
-        real ? reinterpret_cast<RegQExAFn>(real)(key, value, reserved, kind, data, size) : ERROR_INVALID_FUNCTION;
-    if (config::rand_hwid() && st == 0 && data && size && is_guid_key_a(value)) {
-        spoof_guid_str_a(data, *size, SALT_GUID);
+        real ? reinterpret_cast<reg_q_ex_a_fn>(real)(key, value, reserved, kind, data, size) : ERROR_INVALID_FUNCTION;
+    if (config::rand_hwid && st == 0 && data && size && is_guid_key_a(value)) {
+        spoof_guid_str_a(data, *size, salt_guid);
     }
     return st;
 }
@@ -384,9 +384,9 @@ LSTATUS WINAPI hook_reg_qexa(HKEY key, LPCSTR value, LPDWORD reserved, LPDWORD k
 LSTATUS WINAPI hook_reg_qexw(HKEY key, LPCWSTR value, LPDWORD reserved, LPDWORD kind, LPBYTE data, LPDWORD size) {
     void* real = g_reg_qexw.load(std::memory_order_acquire);
     LSTATUS st =
-        real ? reinterpret_cast<RegQExWFn>(real)(key, value, reserved, kind, data, size) : ERROR_INVALID_FUNCTION;
-    if (config::rand_hwid() && st == 0 && data && size && is_guid_key_w(value)) {
-        spoof_guid_str_w(reinterpret_cast<wchar_t*>(data), *size, SALT_GUID);
+        real ? reinterpret_cast<reg_q_ex_w_fn>(real)(key, value, reserved, kind, data, size) : ERROR_INVALID_FUNCTION;
+    if (config::rand_hwid && st == 0 && data && size && is_guid_key_w(value)) {
+        spoof_guid_str_w(reinterpret_cast<wchar_t*>(data), *size, salt_guid);
     }
     return st;
 }
@@ -395,9 +395,9 @@ LSTATUS WINAPI hook_reg_getw(HKEY key, LPCWSTR sub_key, LPCWSTR value, DWORD fla
                              LPDWORD size) {
     void* real = g_reg_getw.load(std::memory_order_acquire);
     LSTATUS st =
-        real ? reinterpret_cast<RegGetWFn>(real)(key, sub_key, value, flags, kind, data, size) : ERROR_INVALID_FUNCTION;
-    if (config::rand_hwid() && st == 0 && data && size && is_guid_key_w(value)) {
-        spoof_guid_str_w(reinterpret_cast<wchar_t*>(data), *size, SALT_GUID);
+        real ? reinterpret_cast<reg_get_w_fn>(real)(key, sub_key, value, flags, kind, data, size) : ERROR_INVALID_FUNCTION;
+    if (config::rand_hwid && st == 0 && data && size && is_guid_key_w(value)) {
+        spoof_guid_str_w(reinterpret_cast<wchar_t*>(data), *size, salt_guid);
     }
     return st;
 }
@@ -409,7 +409,7 @@ void set_once(std::atomic<void*>& slot, uintptr_t real) {
                                  std::memory_order_acquire);
 }
 
-} // namespace
+}
 
 bool is_guid_key_a(const char* name) {
     size_t n = 0;
@@ -440,15 +440,15 @@ uint32_t derive_seed(const uint8_t* tag, size_t tag_len, const uint8_t* material
 }
 
 bool seed() {
-    if (!config::rand_hwid() && !config::rand_id()) return true;
+    if (!config::rand_hwid && !config::rand_id) return true;
     uint32_t val = 0;
-    if (config::has_hwid_seed()) {
-        val = config::hwid_seed();
+    if (config::has_hwid_seed) {
+        val = config::hwid_seed;
         state::set_seed(val);
         detlog::trace_fmt("seed profile=0x%08X", val);
         return true;
     }
-    if (!config::rotate_hwid() && stable_seed(val)) {
+    if (!config::rotate_hwid && stable_seed(val)) {
         state::set_seed(val);
         detlog::trace("seed stable");
         return true;
@@ -467,9 +467,9 @@ bool seed() {
 }
 
 bool selftest(uint8_t* base) {
-    if (!config::rand_hwid()) return true;
-    if (!base || profile::DEVICE_IO_RVA == 0) return false;
-    auto* slot = reinterpret_cast<const uintptr_t*>(base + profile::DEVICE_IO_RVA);
+    if (!config::rand_hwid) return true;
+    if (!base || offsets::imports::device_io_rva == 0) return false;
+    auto* slot = reinterpret_cast<const uintptr_t*>(base + offsets::imports::device_io_rva);
     uintptr_t val = *slot;
     uintptr_t want = reinterpret_cast<uintptr_t>(&hook_device_io);
     if (val == want) return true;
@@ -483,7 +483,7 @@ bool selftest(uint8_t* base) {
 }
 
 uintptr_t wrap_import(const char* symbol, uintptr_t real) {
-    if (!config::rand_hwid() || !symbol) return 0;
+    if (!config::rand_hwid || !symbol) return 0;
     if (std::strcmp(symbol, "GetSystemFirmwareTable") == 0) {
         state::set_firmware(reinterpret_cast<void*>(real));
         return reinterpret_cast<uintptr_t>(&hook_firmware);
@@ -523,4 +523,4 @@ uintptr_t wrap_import(const char* symbol, uintptr_t real) {
     return 0;
 }
 
-} // namespace hwid
+}

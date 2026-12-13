@@ -25,6 +25,4 @@ bool is_iat_clean_symbol(const char* symbol);
 void* alloc_pad_code(const void* code, size_t len);
 void* trampoline(void* target);
 
-inline constexpr uint8_t LUA_NEW[10] = {0xC7, 0x02, 0x07, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xC2, 0xC3};
-
-} // namespace image
+}

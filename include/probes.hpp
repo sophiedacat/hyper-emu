@@ -13,7 +13,6 @@ void filter_modules(void* info, uint32_t len, uintptr_t hidden);
 uintptr_t wrapper_for(const char* symbol);
 bool is_self_module_name_a(const char* name);
 bool is_self_module_name_w(const wchar_t* name);
-uint64_t smooth_timing_step(uint64_t prev_real, uint64_t cur_real, uint64_t prev_virt, uint64_t max_jump,
-                            uint64_t clamp_step);
+uint64_t smooth_timing_step(uint64_t prev_real, uint64_t cur_real, uint64_t prev_virt, uint64_t max_jump, uint64_t clamp_step);
 
-} // namespace probes
+}

@@ -3,6 +3,7 @@
 #include "win.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 
@@ -28,22 +29,22 @@ std::atomic<uint32_t> g_fail_code{0};
 std::atomic<size_t> g_dir_len{0};
 wchar_t g_dir[260]{};
 
-constexpr size_t MAX_HIDDEN_REGIONS = 16;
-struct HiddenRegion {
+constexpr size_t max_hidden_regions = 16;
+struct hidden_region {
     std::atomic<uintptr_t> base{0};
     std::atomic<size_t> size{0};
 };
-HiddenRegion g_hidden_regions[MAX_HIDDEN_REGIONS]{};
+hidden_region g_hidden_regions[max_hidden_regions]{};
 
-constexpr size_t MAX_HIDDEN_NAMES = 16;
-struct HiddenName {
+constexpr size_t max_hidden_names = 16;
+struct hidden_name {
     std::atomic<size_t> len{0};
     wchar_t name[128]{};
 };
-HiddenName g_hidden_names[MAX_HIDDEN_NAMES]{};
+hidden_name g_hidden_names[max_hidden_names]{};
 
-constexpr size_t MAX_HIDDEN_TIDS = 16;
-std::atomic<uint32_t> g_hidden_tids[MAX_HIDDEN_TIDS]{};
+constexpr size_t max_hidden_tids = 16;
+std::atomic<uint32_t> g_hidden_tids[max_hidden_tids]{};
 
 const wchar_t* base_part_w(const wchar_t* s, size_t& out_len) {
     if (!s) {
@@ -86,13 +87,33 @@ bool eq_ci_aw(const char* a, size_t alen, const wchar_t* b, size_t blen) {
     return true;
 }
 
-} // namespace
+}
 
 void set_self(void* module) {
     g_self.store(module, std::memory_order_release);
 }
 void* this_module() {
     return g_self.load(std::memory_order_acquire);
+}
+
+const wchar_t* self_dll_name() {
+    if (!this_module()) return L"";
+    static const auto name = [] {
+        std::array<wchar_t, 260> buf{};
+        DWORD n = GetModuleFileNameW(static_cast<HMODULE>(this_module()), buf.data(), static_cast<DWORD>(buf.size()));
+        if (n == 0 || n >= buf.size()) return std::array<wchar_t, 260>{};
+        size_t start = 0;
+        for (DWORD i = 0; i < n; ++i) {
+            if (buf[i] == L'\\' || buf[i] == L'/') start = i + 1;
+        }
+        if (start > 0) {
+            const size_t len = n - start;
+            std::memmove(buf.data(), buf.data() + start, len * sizeof(wchar_t));
+            buf[len] = L'\0';
+        }
+        return buf;
+    }();
+    return name.data();
 }
 
 void set_base(uint8_t* base) {
@@ -160,7 +181,7 @@ bool register_image(const wchar_t* path_or_region) {
     for (const auto& r : g_hidden_regions) {
         if (r.size.load(std::memory_order_acquire) != 0) ++in_use;
     }
-    if (in_use >= MAX_HIDDEN_REGIONS) return false;
+    if (in_use >= max_hidden_regions) return false;
 
     uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(path_or_region));
     if (base == 0) return false;
@@ -173,8 +194,7 @@ bool register_image(const wchar_t* path_or_region) {
     size_t span = nt->OptionalHeader.SizeOfImage;
     if (span == 0) return false;
 
-    // A module mapped from disk leaves its file view at the mapped base; a module
-    // mapped by hand only shows an unbacked MEM_COMMIT there. Both are covered.
+
     MEMORY_BASIC_INFORMATION mbi{};
     if (VirtualQuery(reinterpret_cast<LPCVOID>(base), &mbi, sizeof(mbi)) != 0) {
         if (mbi.Type == MEM_IMAGE) {
@@ -184,8 +204,7 @@ bool register_image(const wchar_t* path_or_region) {
         }
     }
 
-    // One gap is enough for both layouts: the header sits at the base, the code
-    // and data follow, and the first unmapped page after the image is the end.
+
     add_hidden_region(base, span);
     return true;
 }
@@ -356,4 +375,4 @@ bool is_hidden_tid(uint32_t tid) {
     return false;
 }
 
-} // namespace state
+}

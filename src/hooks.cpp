@@ -1,7 +1,7 @@
 #include "hooks.hpp"
 #include "config.hpp"
 #include "image.hpp"
-#include "profile.hpp"
+#include "offsets.hxx"
 #include "state.hpp"
 #include "util.hpp"
 #include "win.hpp"
@@ -13,19 +13,19 @@ namespace hooks {
 
 namespace {
 
-constexpr uint8_t ID_SIG[16] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57,
+constexpr uint8_t id_sig[16] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57,
                                 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24};
-constexpr size_t ID_PROLOGUE = 17;
+constexpr size_t id_prologue = 17;
 
-using IdFn = size_t(WINAPI*)(void*, const Sv*, const Sv*, uint8_t);
+using id_fn = size_t(WINAPI*)(void*, const sv*, const sv*, uint8_t);
 
-struct HookSlot {
+struct hook_slot {
     uint8_t* at = nullptr;
     uint8_t old_bytes[16]{};
     uint8_t new_bytes[16]{};
 };
 
-HookSlot g_slot;
+hook_slot g_slot;
 std::atomic<void*> g_id_orig{nullptr};
 std::atomic<void*> g_id_tramp{nullptr};
 std::atomic<bool> g_id_tramp_in_pad{false};
@@ -58,7 +58,7 @@ bool cas128(uint8_t* at, const uint8_t expect[16], const uint8_t desire[16]) {
     return ok != 0 && std::memcmp(at, desire, 16) == 0;
 }
 
-bool hook_apply(HookSlot& slot, uint8_t* at, const uint8_t sig[16], const void* detour) {
+bool hook_apply(hook_slot& slot, uint8_t* at, const uint8_t sig[16], const void* detour) {
     if (std::memcmp(at, sig, 16) != 0) return false;
     slot.at = at;
     std::memcpy(slot.old_bytes, at, 16);
@@ -71,7 +71,7 @@ bool hook_apply(HookSlot& slot, uint8_t* at, const uint8_t sig[16], const void* 
     return false;
 }
 
-void hook_drop(HookSlot& slot) {
+void hook_drop(hook_slot& slot) {
     if (!slot.at) return;
     cas128(slot.at, slot.new_bytes, slot.old_bytes);
     slot.at = nullptr;
@@ -113,18 +113,18 @@ void tramp_free(std::atomic<void*>& out) {
     if (mem && !in_pad) VirtualFree(mem, 0, MEM_RELEASE);
 }
 
-bool sv_eq(const Sv* s, const char* want, size_t want_len) {
+bool sv_eq(const sv* s, const char* want, size_t want_len) {
     if (!s) return false;
     return reinterpret_cast<uintptr_t>(s->ptr) > 0xFFFF && s->len == want_len &&
            std::memcmp(s->ptr, want, want_len) == 0;
 }
 
-size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t flags) {
+size_t WINAPI id_detour(void* object, const sv* key, const sv* value, uint8_t flags) {
     void* orig = g_id_orig.load(std::memory_order_acquire);
-    uint32_t kind = config::rand_id() ? id_kind(key) : 0;
-    auto call_orig = [&](const Sv* val) -> size_t {
+    uint32_t kind = config::rand_id ? id_kind(key) : 0;
+    auto call_orig = [&](const sv* val) -> size_t {
         if (!orig) return 0;
-        return reinterpret_cast<IdFn>(orig)(object, key, val, flags);
+        return reinterpret_cast<id_fn>(orig)(object, key, val, flags);
     };
     if (!orig || kind == 0 || !value || !value->ptr || value->len == 0 || value->len > 512) {
         return call_orig(value);
@@ -152,13 +152,13 @@ size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t fl
     if (value->ptr[0] >= '1' && value->ptr[0] <= '9' && buf[0] == '0') {
         buf[0] = static_cast<uint8_t>('1' + (util::xors(s) % 9));
     }
-    Sv spoof{buf, value->len};
+    sv spoof{buf, value->len};
     return call_orig(&spoof);
 }
 
-} // namespace
+}
 
-uint32_t id_kind(const Sv* key) {
+uint32_t id_kind(const sv* key) {
     if (!key) return 0;
     switch (key->len) {
     case 15:
@@ -179,16 +179,16 @@ uint32_t id_kind(const Sv* key) {
 }
 
 bool hook_in(uint8_t* base) {
-    if (!base || !config::rand_id()) return true;
-    uint8_t* at = base + profile::IDENTITY_RVA;
-    if (std::memcmp(at, ID_SIG, 16) != 0) return false;
-    if (!tramp_make(at, ID_PROLOGUE, g_id_tramp)) {
+    if (!base || !config::rand_id) return true;
+    uint8_t* at = base + offsets::identity::rva;
+    if (std::memcmp(at, id_sig, 16) != 0) return false;
+    if (!tramp_make(at, id_prologue, g_id_tramp)) {
         g_id_orig.store(nullptr, std::memory_order_release);
         return false;
     }
     void* tramp_ptr = g_id_tramp.load(std::memory_order_acquire);
     g_id_orig.store(tramp_ptr, std::memory_order_release);
-    if (!hook_apply(g_slot, at, ID_SIG, reinterpret_cast<const void*>(&id_detour))) {
+    if (!hook_apply(g_slot, at, id_sig, reinterpret_cast<const void*>(&id_detour))) {
         tramp_free(g_id_tramp);
         g_id_orig.store(nullptr, std::memory_order_release);
         return false;
@@ -235,4 +235,4 @@ bool cas128_test(uint8_t* at, const uint8_t expect[16], const uint8_t desire[16]
     return cas128(at, expect, desire);
 }
 
-} // namespace hooks
+}
