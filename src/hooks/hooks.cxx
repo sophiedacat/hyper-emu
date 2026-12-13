@@ -1,10 +1,10 @@
-#include "hooks.hpp"
-#include "config.hpp"
-#include "image.hpp"
-#include "offsets.hxx"
-#include "state.hpp"
-#include "util.hpp"
-#include "win.hpp"
+#include "hooks.hxx"
+#include "config/config.hxx"
+#include "image/image.hxx"
+#include "offsets/offsets.hxx"
+#include "state/state.hxx"
+#include "util/util.hxx"
+#include "win/win.hxx"
 
 #include <atomic>
 #include <cstring>

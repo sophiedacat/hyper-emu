@@ -8,25 +8,25 @@ obj_dir = $(out_dir)\obj
 dll = $(out_dir)\RobloxPlayerBeta.dll
 test_exe = $(out_dir)\emulator_tests.exe
 
-cxxflags = /nologo /std:c++20 /O2 /MT /EHsc /W4 /WX- /Oy- /D_CRT_SECURE_NO_WARNINGS /Iinclude /Fo"$(obj_dir)\\"
+cxxflags = /nologo /std:c++20 /O2 /MT /EHsc /W4 /WX- /Oy- /D_CRT_SECURE_NO_WARNINGS /Isrc
 libs = kernel32.lib user32.lib advapi32.lib bcrypt.lib iphlpapi.lib ws2_32.lib
 
 headers = \
-	include\zstd.hpp \
-	include\config.hpp \
-	include\detlog.hpp \
-	include\hooks.hpp \
-	include\hwid.hpp \
-	include\image.hpp \
-	include\init.hpp \
-	include\offsets.hxx \
-	include\probes.hpp \
-	include\profile.hpp \
-	include\services.hpp \
-	include\state.hpp \
-	include\util.hpp \
-	include\violation.hpp \
-	include\win.hpp
+	src\config\config.hxx \
+	src\detlog\detlog.hxx \
+	src\hooks\hooks.hxx \
+	src\hwid\hwid.hxx \
+	src\image\image.hxx \
+	src\init\init.hxx \
+	src\offsets\offsets.hxx \
+	src\probes\probes.hxx \
+	src\profile\profile.hxx \
+	src\services\services.hxx \
+	src\state\state.hxx \
+	src\util\util.hxx \
+	src\violation\violation.hxx \
+	src\win\win.hxx \
+	src\zstd\zstd.hxx
 
 core_objs = \
 	$(obj_dir)\zstd.obj \
@@ -43,7 +43,7 @@ core_objs = \
 	$(obj_dir)\violation.obj \
 	$(obj_dir)\probe_asm.obj
 
-dll_objs = $(core_objs) $(obj_dir)\dllmain.obj
+dll_objs = $(core_objs) $(obj_dir)\entrypoint.obj
 res_file = $(obj_dir)\resources.res
 
 all: dirs $(dll)
@@ -52,14 +52,47 @@ dirs:
 	@if not exist "$(out_dir)" mkdir "$(out_dir)"
 	@if not exist "$(obj_dir)" mkdir "$(obj_dir)"
 
-{src}.cpp{$(obj_dir)}.obj::
-	$(cxx) $(cxxflags) /c $<
+$(obj_dir)\zstd.obj: src\zstd\zstd.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\zstd\zstd.cxx /Fo"$(obj_dir)\zstd.obj"
 
-$(core_objs): $(headers)
-$(obj_dir)\dllmain.obj: $(headers)
+$(obj_dir)\detlog.obj: src\detlog\detlog.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\detlog\detlog.cxx /Fo"$(obj_dir)\detlog.obj"
 
-$(obj_dir)\probe_asm.obj: src\probe_asm.asm
-	$(as) /nologo /c /Fo"$(obj_dir)\probe_asm.obj" src\probe_asm.asm
+$(obj_dir)\hooks.obj: src\hooks\hooks.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\hooks\hooks.cxx /Fo"$(obj_dir)\hooks.obj"
+
+$(obj_dir)\hwid.obj: src\hwid\hwid.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\hwid\hwid.cxx /Fo"$(obj_dir)\hwid.obj"
+
+$(obj_dir)\image.obj: src\image\image.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\image\image.cxx /Fo"$(obj_dir)\image.obj"
+
+$(obj_dir)\init.obj: src\init\init.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\init\init.cxx /Fo"$(obj_dir)\init.obj"
+
+$(obj_dir)\probes.obj: src\probes\probes.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\probes\probes.cxx /Fo"$(obj_dir)\probes.obj"
+
+$(obj_dir)\profile.obj: src\profile\profile.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\profile\profile.cxx /Fo"$(obj_dir)\profile.obj"
+
+$(obj_dir)\services.obj: src\services\services.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\services\services.cxx /Fo"$(obj_dir)\services.obj"
+
+$(obj_dir)\state.obj: src\state\state.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\state\state.cxx /Fo"$(obj_dir)\state.obj"
+
+$(obj_dir)\util.obj: src\util\util.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\util\util.cxx /Fo"$(obj_dir)\util.obj"
+
+$(obj_dir)\violation.obj: src\violation\violation.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\violation\violation.cxx /Fo"$(obj_dir)\violation.obj"
+
+$(obj_dir)\entrypoint.obj: src\entrypoint.cxx $(headers)
+	$(cxx) $(cxxflags) /c src\entrypoint.cxx /Fo"$(obj_dir)\entrypoint.obj"
+
+$(obj_dir)\probe_asm.obj: src\probe_asm\probe_asm.asm
+	$(as) /nologo /c /Fo"$(obj_dir)\probe_asm.obj" src\probe_asm\probe_asm.asm
 
 $(res_file): res\resources.rc res\version.rc assets\payload.zst
 	$(rc) /nologo /fo"$(res_file)" res\resources.rc
@@ -70,8 +103,8 @@ $(dll): $(dll_objs) $(res_file)
 test: dirs $(test_exe)
 	"$(test_exe)"
 
-$(obj_dir)\test_main.obj: tests\test_main.cpp $(headers)
-	$(cxx) $(cxxflags) /c tests\test_main.cpp
+$(obj_dir)\test_main.obj: tests\test_main.cxx $(headers)
+	$(cxx) $(cxxflags) /c tests\test_main.cxx /Fo"$(obj_dir)\test_main.obj"
 
 $(test_exe): $(core_objs) $(obj_dir)\test_main.obj
 	$(ld) /nologo /OUT:"$(test_exe)" $(core_objs) $(obj_dir)\test_main.obj $(libs)

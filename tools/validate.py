@@ -20,13 +20,13 @@ def parse_profile(hpp_text: str) -> dict[str, str]:
 
 
 def main() -> int:
-    cpp_root = Path(__file__).resolve().parent.parent
-    offsets_path = cpp_root / "include" / "offsets.hxx"
-    hpp_path = cpp_root / "include" / "profile.hpp"
-    cpp_path = cpp_root / "src" / "profile.cpp"
-    zst_path = cpp_root / "assets" / "payload.zst"
-    rc_path = cpp_root / "res" / "version.rc"
-    dll_path = cpp_root / "build" / "RobloxPlayerBeta.dll"
+    project_root = Path(__file__).resolve().parent.parent
+    offsets_path = project_root / "src" / "offsets" / "offsets.hxx"
+    header_path = project_root / "src" / "profile" / "profile.hxx"
+    source_path = project_root / "src" / "profile" / "profile.cxx"
+    zst_path = project_root / "assets" / "payload.zst"
+    rc_path = project_root / "res" / "version.rc"
+    dll_path = project_root / "build" / "RobloxPlayerBeta.dll"
 
     checks = 0
     fails = 0
@@ -42,11 +42,11 @@ def main() -> int:
         fails += 1
         print(f"FAIL  {msg}")
 
-    if not offsets_path.is_file() or not hpp_path.is_file() or not cpp_path.is_file():
-        fail("offsets.hxx or profile.hpp or profile.cpp missing")
+    if not offsets_path.is_file() or not header_path.is_file() or not source_path.is_file():
+        fail("offsets.hxx or profile.hxx or profile.cxx missing")
         return 1
 
-    prof = parse_profile(hpp_path.read_text(encoding="utf-8"))
+    prof = parse_profile(header_path.read_text(encoding="utf-8"))
     prof.update(parse_profile(offsets_path.read_text(encoding="utf-8")))
     text_map = int(prof["text_map"], 0)
     text_vsize = int(prof["text_vsize"], 0)

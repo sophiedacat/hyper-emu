@@ -1,8 +1,8 @@
-#include "violation.hpp"
-#include "config.hpp"
-#include "offsets.hxx"
-#include "state.hpp"
-#include "win.hpp"
+#include "violation.hxx"
+#include "config/config.hxx"
+#include "offsets/offsets.hxx"
+#include "state/state.hxx"
+#include "win/win.hxx"
 
 #include <atomic>
 #include <cstring>

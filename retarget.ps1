@@ -46,10 +46,10 @@ Write-Host "==> [1/4] make_payload.py" -ForegroundColor Cyan
 python (Join-Path $tools_dir "make_payload.py") $exe_path --level $level
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> [2/4] gen_profile_cpp.py" -ForegroundColor Cyan
+Write-Host "==> [2/4] gen_profile_cxx.py" -ForegroundColor Cyan
 $is_bin = [System.IO.Path]::GetExtension($exe_path).Equals(".bin", [System.StringComparison]::OrdinalIgnoreCase)
 if ($is_bin -and [string]::IsNullOrWhiteSpace($profile)) {
-    Write-Host "info   skipping gen_profile_cpp.py (raw .bin input; keeping existing offsets.hxx and profile.hpp)" -ForegroundColor DarkCyan
+    Write-Host "info   skipping gen_profile_cxx.py (raw .bin input; keeping existing offsets.hxx and profile.hxx)" -ForegroundColor DarkCyan
 } else {
     $gen_args = @()
     if (-not [string]::IsNullOrWhiteSpace($profile)) {
@@ -69,7 +69,7 @@ if ($is_bin -and [string]::IsNullOrWhiteSpace($profile)) {
         $gen_args += "--live"
         $gen_args += $live_resolved
     }
-    python (Join-Path $tools_dir "gen_profile_cpp.py") @gen_args
+    python (Join-Path $tools_dir "gen_profile_cxx.py") @gen_args
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

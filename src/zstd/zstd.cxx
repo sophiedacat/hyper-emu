@@ -1,4 +1,4 @@
-#include "zstd.hpp"
+#include "zstd.hxx"
 
 #include <algorithm>
 #include <cstring>

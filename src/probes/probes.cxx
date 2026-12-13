@@ -1,11 +1,11 @@
-#include "probes.hpp"
-#include "config.hpp"
-#include "detlog.hpp"
-#include "hwid.hpp"
-#include "image.hpp"
-#include "offsets.hxx"
-#include "state.hpp"
-#include "util.hpp"
+#include "probes.hxx"
+#include "config/config.hxx"
+#include "detlog/detlog.hxx"
+#include "hwid/hwid.hxx"
+#include "image/image.hxx"
+#include "offsets/offsets.hxx"
+#include "state/state.hxx"
+#include "util/util.hxx"
 
 #include <algorithm>
 #include <atomic>

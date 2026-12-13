@@ -1,6 +1,6 @@
-#include "state.hpp"
+#include "state.hxx"
 
-#include "win.hpp"
+#include "win/win.hxx"
 
 #include <algorithm>
 #include <array>

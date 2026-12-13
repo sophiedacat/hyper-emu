@@ -247,7 +247,7 @@ def parse_profile_rs(text: str) -> dict:
     }
 
 
-def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_path: Path) -> None:
+def emit_cxx(data: dict, offsets_path: Path, out_hxx: Path, out_cxx: Path, rc_path: Path) -> None:
     if len(data["challenge"]) != 128:
         raise ValueError("challenge must contain exactly 128 bytes")
     if not data["imports"] or not data["rules"]:
@@ -442,7 +442,7 @@ def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_pa
         "}",
         "",
     ]
-    hpp_lines = [
+    hxx_lines = [
         "#pragma once",
         "",
         "#include <cstddef>",
@@ -452,11 +452,11 @@ def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_pa
         "",
     ]
     for k, v in data["str_consts"]:
-        hpp_lines.append(f'inline constexpr const char* {k} = "{v}";')
-    hpp_lines.append("")
+        hxx_lines.append(f'inline constexpr const char* {k} = "{v}";')
+    hxx_lines.append("")
     for k, v in data["bool_consts"]:
-        hpp_lines.append(f"inline constexpr bool {k} = {v};")
-    hpp_lines.extend([
+        hxx_lines.append(f"inline constexpr bool {k} = {v};")
+    hxx_lines.extend([
         "",
         "enum class service : uint8_t {",
         *[f"    {s}," for s in services],
@@ -490,23 +490,23 @@ def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_pa
         "}",
         "",
     ])
-    cpp_lines = [
-        '#include "profile.hpp"',
+    cxx_lines = [
+        '#include "profile.hxx"',
         "",
         "namespace profile {",
         "",
         "const import imports[import_count] = {",
     ]
     for mod, sym, rva in data["imports"]:
-        cpp_lines.append(f'    {{ "{mod}", "{sym}", {rva} }},')
-    cpp_lines.extend(["};", "", "const rule rules[rule_count] = {"])
+        cxx_lines.append(f'    {{ "{mod}", "{sym}", {rva} }},')
+    cxx_lines.extend(["};", "", "const rule rules[rule_count] = {"])
     for fault, ret_rva, rcx_match, rcx_req, svc, ok_rax in data["rules"]:
-        cpp_lines.append(f"    {{ {fault}, {ret_rva}, {rcx_match}, {rcx_req}, service::{svc}, {ok_rax} }},")
-    cpp_lines.extend(["};", "", "const uint8_t challenge[128] = {"])
+        cxx_lines.append(f"    {{ {fault}, {ret_rva}, {rcx_match}, {rcx_req}, service::{svc}, {ok_rax} }},")
+    cxx_lines.extend(["};", "", "const uint8_t challenge[128] = {"])
     challenge = data["challenge"]
     for i in range(0, len(challenge), 16):
-        cpp_lines.append("    " + ", ".join(challenge[i:i + 16]) + ",")
-    cpp_lines.extend([
+        cxx_lines.append("    " + ", ".join(challenge[i:i + 16]) + ",")
+    cxx_lines.extend([
         "};",
         "",
         "size_t import_modules() {",
@@ -545,9 +545,9 @@ def emit_cpp(data: dict, offsets_path: Path, out_hpp: Path, out_cpp: Path, rc_pa
     ])
     offsets_path.parent.mkdir(parents=True, exist_ok=True)
     offsets_path.write_text("\n".join(offsets_lines), encoding="utf-8")
-    out_hpp.parent.mkdir(parents=True, exist_ok=True)
-    out_hpp.write_text("\n".join(hpp_lines), encoding="utf-8")
-    out_cpp.write_text("\n".join(cpp_lines), encoding="utf-8")
+    out_hxx.parent.mkdir(parents=True, exist_ok=True)
+    out_hxx.write_text("\n".join(hxx_lines), encoding="utf-8")
+    out_cxx.write_text("\n".join(cxx_lines), encoding="utf-8")
     build_ver = dict(data["str_consts"]).get("client_build")
     if rc_path.is_file() and build_ver:
         rc_text = rc_path.read_text(encoding="utf-8")
@@ -908,7 +908,7 @@ def parse_decrypted_exe(exe_path: Path, live_path: Path | None) -> dict:
 
 
 def main() -> int:
-    cpp_root = Path(__file__).resolve().parent.parent
+    project_root = Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser(description="Generate C++ profile from hyperion*.hpp or profile.rs")
     ap.add_argument("input", type=Path, help="Path to hyperion*.hpp or profile.rs")
     ap.add_argument("--exe", type=Path, default=None, help="Decrypted EXE for .text/.pdata/entry extraction")
@@ -927,12 +927,12 @@ def main() -> int:
     else:
         data = parse_hyperion_hpp(src_path.read_text(encoding="utf-8"), args.exe, args.live)
 
-    offsets_path = cpp_root / "include" / "offsets.hxx"
-    out_hpp = cpp_root / "include" / "profile.hpp"
-    out_cpp = cpp_root / "src" / "profile.cpp"
-    rc_path = cpp_root / "res" / "version.rc"
-    emit_cpp(data, offsets_path, out_hpp, out_cpp, rc_path)
-    print(f"generated {offsets_path} {out_hpp} and {out_cpp} ({len(data['imports'])} imports, {len(data['rules'])} rules)")
+    offsets_path = project_root / "src" / "offsets" / "offsets.hxx"
+    out_hxx = project_root / "src" / "profile" / "profile.hxx"
+    out_cxx = project_root / "src" / "profile" / "profile.cxx"
+    rc_path = project_root / "res" / "version.rc"
+    emit_cxx(data, offsets_path, out_hxx, out_cxx, rc_path)
+    print(f"generated {offsets_path} {out_hxx} and {out_cxx} ({len(data['imports'])} imports, {len(data['rules'])} rules)")
     return 0
 
 
