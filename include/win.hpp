@@ -21,11 +21,11 @@
 
 namespace win {
 
-inline constexpr ULONG_PTR IDR_PAYLOAD_ID = 101;
-inline constexpr NTSTATUS STATUS_INVALID_ADDRESS_VAL = static_cast<NTSTATUS>(0xC0000141L);
-inline constexpr NTSTATUS STATUS_INVALID_PARAMETER_VAL = static_cast<NTSTATUS>(0xC000000DL);
-inline constexpr NTSTATUS STATUS_PROCEDURE_NOT_FOUND_VAL = static_cast<NTSTATUS>(0xC000007AL);
-inline constexpr NTSTATUS STATUS_OBJECT_NAME_NOT_FOUND_VAL = static_cast<NTSTATUS>(0xC0000034L);
+inline constexpr ULONG_PTR payload_id = 101;
+inline constexpr NTSTATUS status_invalid_address = static_cast<NTSTATUS>(0xC0000141L);
+inline constexpr NTSTATUS status_invalid_parameter = static_cast<NTSTATUS>(0xC000000DL);
+inline constexpr NTSTATUS status_procedure_not_found = static_cast<NTSTATUS>(0xC000007AL);
+inline constexpr NTSTATUS status_object_name_not_found = static_cast<NTSTATUS>(0xC0000034L);
 
 inline IMAGE_NT_HEADERS64* nt_headers(uint8_t* base) {
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
@@ -45,4 +45,4 @@ inline bool section_name_eq(const IMAGE_SECTION_HEADER* sec, const char* name) {
     return n == 8 || sec->Name[n] == 0;
 }
 
-} // namespace win
+}

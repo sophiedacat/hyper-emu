@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "detlog.hpp"
 #include "probes.hpp"
+#include "offsets.hxx"
 #include "profile.hpp"
 #include "state.hpp"
 #include "util.hpp"
@@ -46,7 +47,7 @@ uint64_t pack_mod(const char* name) {
     return val;
 }
 
-} // namespace
+}
 
 bool img(uint8_t* base) {
     const char* reason = nullptr;
@@ -73,15 +74,15 @@ bool img_why(uint8_t* base, const char*& reason) {
         reason = "pe32+ magic";
         return false;
     }
-    if (nt->OptionalHeader.SizeOfImage != profile::IMAGE_SIZE) {
+    if (nt->OptionalHeader.SizeOfImage != offsets::image::image_size) {
         reason = "size of image";
         return false;
     }
-    if (nt->OptionalHeader.AddressOfEntryPoint != profile::ORIGINAL_ENTRY) {
+    if (nt->OptionalHeader.AddressOfEntryPoint != offsets::entry::original_entry) {
         reason = "entry point";
         return false;
     }
-    if (nt->FileHeader.TimeDateStamp != profile::IMAGE_TIMESTAMP) {
+    if (nt->FileHeader.TimeDateStamp != offsets::image::image_timestamp) {
         reason = "timestamp";
         return false;
     }
@@ -98,7 +99,7 @@ bool img_why(uint8_t* base, const char*& reason) {
         reason = ".text missing";
         return false;
     }
-    if (text->VirtualAddress != profile::TEXT_RVA || text->Misc.VirtualSize != profile::TEXT_VSIZE) {
+    if (text->VirtualAddress != offsets::image::text_rva || text->Misc.VirtualSize != offsets::image::text_vsize) {
         reason = ".text shape";
         return false;
     }
@@ -108,7 +109,7 @@ bool img_why(uint8_t* base, const char*& reason) {
         reason = ".text head read";
         return false;
     }
-    if (std::memcmp(head, profile::TEXT_HEAD, 32) != 0) {
+    if (std::memcmp(head, offsets::image::text_head, 32) != 0) {
         reason = ".text head";
         return false;
     }
@@ -116,13 +117,13 @@ bool img_why(uint8_t* base, const char*& reason) {
 }
 
 bool decode(const uint8_t* compressed, size_t len, std::vector<uint8_t>& out) {
-    return zstd::decompress(compressed, len, out, profile::PAYLOAD_SIZE);
+    return zstd::decompress(compressed, len, out, offsets::payload::payload_size);
 }
 
 bool payload(std::vector<uint8_t>& out) {
     auto mod = static_cast<HMODULE>(state::this_module());
     if (!mod) return false;
-    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(win::IDR_PAYLOAD_ID), MAKEINTRESOURCEW(10)); // RT_RCDATA
+    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(win::payload_id), MAKEINTRESOURCEW(10));
     if (!res) return false;
     DWORD size = SizeofResource(mod, res);
     if (size == 0) return false;
@@ -134,18 +135,18 @@ bool payload(std::vector<uint8_t>& out) {
 }
 
 bool restore(uint8_t* base, const uint8_t* payload_data, size_t payload_len) {
-    if (!base || !payload_data || payload_len != profile::PAYLOAD_SIZE) return false;
+    if (!base || !payload_data || payload_len != offsets::payload::payload_size) return false;
     uint64_t count = 0;
-    std::memcpy(&count, payload_data + profile::TEXT_MAP, 8);
-    if (count != profile::PAYLOAD_COUNT) return false;
+    std::memcpy(&count, payload_data + offsets::image::text_map, 8);
+    if (count != offsets::payload::payload_count) return false;
 
     const uint8_t* text = payload_data;
-    const uint8_t* unwind = payload_data + profile::TEXT_MAP + 8;
-    size_t unwind_len = payload_len - (profile::TEXT_MAP + 8);
+    const uint8_t* unwind = payload_data + offsets::image::text_map + 8;
+    size_t unwind_len = payload_len - (offsets::image::text_map + 8);
 
-    return util::wr(base + profile::TEXT_RVA, text, profile::TEXT_VSIZE, PAGE_EXECUTE_READ) &&
-           util::wr_zero(base + profile::TEXT_RVA + profile::TEXT_VSIZE, profile::TEXT_PAD, PAGE_EXECUTE_READ) &&
-           util::wr(base + profile::UNWIND_RVA, unwind, unwind_len, PAGE_READONLY);
+    return util::wr(base + offsets::image::text_rva, text, offsets::image::text_vsize, PAGE_EXECUTE_READ) &&
+           util::wr_zero(base + offsets::image::text_rva + offsets::image::text_vsize, offsets::image::text_pad, PAGE_EXECUTE_READ) &&
+           util::wr(base + offsets::unwind::unwind_rva, unwind, unwind_len, PAGE_READONLY);
 }
 
 bool sec(uint8_t* base) {
@@ -188,7 +189,7 @@ const char* proc_name_for_symbol(const char* symbol) {
 }
 
 bool is_iat_clean_symbol(const char* symbol) {
-    return config::iat_clean() && symbol &&
+    return config::iat_clean && symbol &&
            (std::strcmp(symbol, "VirtualQuery") == 0 ||
             std::strcmp(symbol, "VirtualQueryEx") == 0 ||
             std::strcmp(symbol, "GetThreadContext") == 0);
@@ -198,8 +199,8 @@ void* alloc_pad_code_unlocked(const void* code, size_t len) {
     if (!code || len == 0) return nullptr;
     size_t aligned = (len + 15u) & ~size_t(15u);
     uint8_t* base = state::base();
-    if (!base || g_pad_off + aligned > profile::TEXT_PAD) return nullptr;
-    uint8_t* stub = base + profile::TEXT_RVA + profile::TEXT_VSIZE + g_pad_off;
+    if (!base || g_pad_off + aligned > offsets::image::text_pad) return nullptr;
+    uint8_t* stub = base + offsets::image::text_rva + offsets::image::text_vsize + g_pad_off;
     if (!util::wr(stub, static_cast<const uint8_t*>(code), len, PAGE_EXECUTE_READ) || !util::cfg(stub)) {
         return nullptr;
     }
@@ -237,8 +238,8 @@ bool imp(uint8_t* base) {
     HMODULE module = nullptr;
     bool skip = false;
 
-    for (size_t i = 0; i < profile::IMPORT_COUNT; ++i) {
-        const auto& it = profile::IMPORTS[i];
+    for (size_t i = 0; i < profile::import_count; ++i) {
+        const auto& it = profile::imports[i];
         if (!last || std::strcmp(last, it.module) != 0) {
             last = it.module;
             module = GetModuleHandleA(it.module);
@@ -254,7 +255,7 @@ bool imp(uint8_t* base) {
 
         FARPROC addr = GetProcAddress(module, proc_name_for_symbol(it.symbol));
         if (!addr) {
-            detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::Resolve, detlog::DetVerdict::Confirmed, 0,
+            detlog::det(detlog::det_source::hyperion, detlog::det_kind::resolve, detlog::det_verdict::confirmed, 0,
                         pack_mod(it.module), it.slot_rva, 0, 0);
             detlog::fatal_fmt("FAIL imp resolve %s!%s", it.module, it.symbol);
             return false;
@@ -268,7 +269,7 @@ bool imp(uint8_t* base) {
             return false;
         }
     }
-    return !config::rand_hwid() || (state::firmware() != nullptr && state::adapters() != nullptr);
+    return !config::rand_hwid || (state::firmware() != nullptr && state::adapters() != nullptr);
 }
 
 bool patch(uint8_t* at, const uint8_t* old_bytes, const uint8_t* new_bytes, size_t len) {
@@ -277,34 +278,34 @@ bool patch(uint8_t* at, const uint8_t* old_bytes, const uint8_t* new_bytes, size
     uint64_t rva = (base && at >= base) ? static_cast<uint64_t>(at - base) : 0;
 
     if (std::memcmp(at, new_bytes, len) == 0) {
-        detlog::det(detlog::DetSource::Emulator, detlog::DetKind::PatchApplied, detlog::DetVerdict::Observed, 0, rva,
+        detlog::det(detlog::det_source::emulator, detlog::det_kind::patch_applied, detlog::det_verdict::observed, 0, rva,
                     len, 0, 0);
         return true;
     }
     if (std::memcmp(at, old_bytes, len) != 0 || !util::wr(at, new_bytes, len, PAGE_EXECUTE_READ)) {
-        detlog::det(detlog::DetSource::Emulator, detlog::DetKind::PatchFailed, detlog::DetVerdict::Suspicious, 0, rva,
+        detlog::det(detlog::det_source::emulator, detlog::det_kind::patch_failed, detlog::det_verdict::suspicious, 0, rva,
                     len, 0, 0);
         return false;
     }
-    detlog::det(detlog::DetSource::Emulator, detlog::DetKind::PatchApplied, detlog::DetVerdict::Observed, 0, rva, len,
+    detlog::det(detlog::det_source::emulator, detlog::det_kind::patch_applied, detlog::det_verdict::observed, 0, rva, len,
                 0, 0);
     return std::memcmp(at, new_bytes, len) == 0;
 }
 
 bool png(uint8_t* base) {
     if (!base) return false;
-    return patch(base + profile::PNG_RVA, profile::PNG_EXPECTED, profile::PNG_REPLACEMENT, 7);
+    return patch(base + offsets::png::rva, offsets::png::expected, offsets::png::replacement, 7);
 }
 
 bool lua(uint8_t* base) {
     if (!base) return false;
-    return patch(base + profile::LUA_RVA, profile::LUA_EXPECTED, LUA_NEW, 10);
+    return patch(base + offsets::lua::rva, offsets::lua::expected, offsets::lua::replacement, 10);
 }
 
 bool proxy(uint8_t* base) {
     if (!base) return false;
-    if (profile::PROXY_RVA == 0) return true;
-    uint8_t* at = base + profile::PROXY_RVA;
+    if (offsets::proxy::rva == 0) return true;
+    uint8_t* at = base + offsets::proxy::rva;
     if (*at > 1) return false;
     uint8_t zero = 0;
     return util::poke(at, &zero, 1);
@@ -318,4 +319,4 @@ bool token(uint64_t& out) {
     return true;
 }
 
-} // namespace image
+}

@@ -4,7 +4,7 @@
 
 namespace violation {
 
-struct Snapshot {
+struct snapshot_data {
     bool ctx_found = false;
     uint8_t require_bypass = 0;
     uint32_t state_mode = 0;
@@ -14,10 +14,9 @@ struct Snapshot {
 };
 
 void spawn();
-void snapshot(Snapshot& out);
+void snapshot(snapshot_data& out);
 
-// Exposed for unit tests
 bool from_heartbeat_job(uintptr_t base, uintptr_t& ctx_out);
 bool from_arbiter(uintptr_t base, uintptr_t& ctx_out);
 
-} // namespace violation
+}

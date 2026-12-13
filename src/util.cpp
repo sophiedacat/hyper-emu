@@ -8,24 +8,24 @@ namespace util {
 
 namespace {
 
-constexpr size_t CHUNK = 0x100000;
+constexpr size_t chunk = 0x100000;
 
 size_t bounded(uint8_t* at, size_t remaining) {
     MEMORY_BASIC_INFORMATION mbi{};
     SIZE_T got = VirtualQuery(at, &mbi, sizeof(mbi));
     if (got != sizeof(mbi) || mbi.State != MEM_COMMIT || mbi.RegionSize == 0) {
-        return std::min(CHUNK, remaining);
+        return std::min(chunk, remaining);
     }
     uintptr_t start = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
     uintptr_t end = start + mbi.RegionSize;
     uintptr_t here = reinterpret_cast<uintptr_t>(at);
     if (here < start || here >= end) {
-        return std::min(CHUNK, remaining);
+        return std::min(chunk, remaining);
     }
-    return std::min({end - here, CHUNK, remaining});
+    return std::min({end - here, chunk, remaining});
 }
 
-} // namespace
+}
 
 bool wr(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
     if (!dst || !src || len == 0) return false;
@@ -118,7 +118,7 @@ bool jmp_rel(uint8_t* site, const void* target, DWORD prot) {
 }
 
 bool cfg(void* ptr) {
-    using SetTargetsFn = BOOL(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, PCFG_CALL_TARGET_INFO);
+    using set_targets_fn = BOOL(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, PCFG_CALL_TARGET_INFO);
     static std::atomic<void*> s_set_targets{nullptr};
 
     if (!ptr) return false;
@@ -147,7 +147,7 @@ bool cfg(void* ptr) {
 
     BOOL ok = FALSE;
     if (fn) {
-        ok = reinterpret_cast<SetTargetsFn>(fn)(GetCurrentProcess(), reinterpret_cast<PVOID>(page), mask + 1, 1,
+        ok = reinterpret_cast<set_targets_fn>(fn)(GetCurrentProcess(), reinterpret_cast<PVOID>(page), mask + 1, 1,
                                                 &target);
     }
 
@@ -183,4 +183,4 @@ std::vector<wchar_t> path(const wchar_t* dir, size_t dir_len, const wchar_t* nam
     return out;
 }
 
-} // namespace util
+}

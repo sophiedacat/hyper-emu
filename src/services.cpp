@@ -1,5 +1,6 @@
 #include "services.hpp"
 #include "detlog.hpp"
+#include "offsets.hxx"
 #include "profile.hpp"
 #include "state.hpp"
 
@@ -13,7 +14,7 @@ namespace {
 
 std::atomic<uint32_t> g_cov_mask{0};
 std::atomic<uint32_t> g_cov_hits{0};
-std::atomic<uint64_t> g_first_us[profile::RULE_COUNT]{};
+std::atomic<uint64_t> g_first_us[profile::rule_count]{};
 std::atomic<uint32_t> g_reported{0};
 
 std::atomic<uint32_t> g_probe_mask{0};
@@ -21,16 +22,15 @@ std::atomic<uint64_t> g_probe_lo{0};
 std::atomic<uint64_t> g_probe_hi{0};
 std::atomic<uint32_t> g_probe_ok{0};
 
-constexpr uint8_t FAULT_PROLOG[7] = {0xEB, 0x05, 0xB8, 0x01, 0x00, 0x00, 0x00};
 
-constexpr char BANNER[] = "Copyright (c) Roblox Corporation. Hyperion anti-tamper technology and "
+constexpr char banner[] = "Copyright (c) Roblox Corporation. Hyperion anti-tamper technology and "
                           "the Roblox client are protected under 17 U.S.C. Section 1201. "
                           "Development, distribution, or use of circumvention tools constitutes "
                           "willful infringement, including violation of terms of use (User Terms, "
                           "Section 6.a; see also 17 U.S.C. Section 106).";
-static_assert(sizeof(BANNER) - 1 == BANNER_LEN);
+static_assert(sizeof(banner) - 1 == offsets::services::banner_len);
 
-struct ProbeFrame {
+struct probe_frame {
     uint64_t rcx;
     uint64_t rdx;
     uint64_t r8;
@@ -40,7 +40,7 @@ struct ProbeFrame {
 };
 
 extern "C" {
-void emu_probe_dispatch(const ProbeFrame* frame);
+void emu_probe_dispatch(const probe_frame* frame);
 void emu_probe_trampoline();
 }
 
@@ -73,9 +73,9 @@ __declspec(noinline) size_t WINAPI cb_b() {
 
 bool handle_challenge(CONTEXT* cx) {
     if (!cx || cx->R9 == 0) return false;
-    uint32_t cap = read_u32(cx->Rsp + 0x28);
-    uint64_t len_slot = read_u64(cx->Rsp + 0x30);
-    if (len_slot == 0 || cap < CHALLENGE_CAP) return false;
+    uint32_t cap = read_u32(cx->Rsp + offsets::challenge::rsp_cap_offset);
+    uint64_t len_slot = read_u64(cx->Rsp + offsets::challenge::rsp_len_offset);
+    if (len_slot == 0 || cap < offsets::challenge::cap) return false;
 
     uint64_t rnd = 0;
     if (BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&rnd), 8, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
@@ -87,21 +87,21 @@ bool handle_challenge(CONTEXT* cx) {
     uint8_t kb[4]{};
     std::memcpy(kb, &key, 4);
 
-    uint8_t buf[CHALLENGE_CAP]{};
-    write_u64(reinterpret_cast<uintptr_t>(buf) + 0x20, nonce);
-    write_u64(reinterpret_cast<uintptr_t>(buf) + 0x28, nonce ^ tag);
-    write_u32(reinterpret_cast<uintptr_t>(buf) + 0x30, key ^ 1);
-    write_u32(reinterpret_cast<uintptr_t>(buf) + 0x34, key);
-    for (size_t block = 0; block < 4; ++block) {
-        for (size_t i = 0; i < 0x20; ++i) {
-            buf[0x40 + block * 0x20 + i] = profile::CHALLENGE[block * 0x20 + i] ^ kb[block];
+    uint8_t buf[offsets::challenge::cap]{};
+    write_u64(reinterpret_cast<uintptr_t>(buf) + offsets::challenge::buf_nonce_offset, nonce);
+    write_u64(reinterpret_cast<uintptr_t>(buf) + offsets::challenge::buf_tag_offset, nonce ^ tag);
+    write_u32(reinterpret_cast<uintptr_t>(buf) + offsets::challenge::buf_key_offset, key ^ 1);
+    write_u32(reinterpret_cast<uintptr_t>(buf) + offsets::challenge::buf_key2_offset, key);
+    for (size_t block = 0; block < offsets::challenge::block_count; ++block) {
+        for (size_t i = 0; i < offsets::challenge::block_size; ++i) {
+            buf[offsets::challenge::buf_data_offset + block * offsets::challenge::block_size + i] = profile::challenge[block * offsets::challenge::block_size + i] ^ kb[block];
         }
     }
     uint8_t digest[32]{};
-    if (!hash(buf + 0x20, 0xA0, digest)) return false;
+    if (!hash(buf + offsets::challenge::hash_offset, offsets::challenge::hash_size, digest)) return false;
     std::memcpy(buf, digest, 32);
     std::memcpy(reinterpret_cast<void*>(cx->R9), buf, sizeof(buf));
-    write_u32(len_slot, CHALLENGE_CAP);
+    write_u32(len_slot, offsets::challenge::cap);
     return true;
 }
 
@@ -141,55 +141,55 @@ bool handle_callbacks(CONTEXT* cx) {
 
 bool handle_banner(CONTEXT* cx) {
     if (!cx || cx->Rcx == 0) return false;
-    std::memcpy(reinterpret_cast<void*>(cx->Rcx + 0x20), BANNER, BANNER_LEN);
+    std::memcpy(reinterpret_cast<void*>(cx->Rcx + offsets::services::banner_offset), banner, offsets::services::banner_len);
     return true;
 }
 
 bool handle_records(CONTEXT* cx) {
     if (!cx || cx->Rdx == 0 || cx->R8 != 0x120) return false;
-    uint64_t len_slot = read_u64(cx->Rsp + 0x30);
+    uint64_t len_slot = read_u64(cx->Rsp + offsets::challenge::rsp_len_offset);
     if (len_slot == 0) return false;
     write_u32(len_slot, 0);
     return true;
 }
 
-bool dispatch_svc(CONTEXT* cx, profile::Service s) {
+bool dispatch_svc(CONTEXT* cx, profile::service s) {
     switch (s) {
-    case profile::Service::Timing1:
+    case profile::service::timing_1:
         handle_timing(cx);
         return true;
-    case profile::Service::Notice1:
+    case profile::service::notice_1:
         return handle_banner(cx);
-    case profile::Service::Challenge1:
+    case profile::service::challenge_1:
         return handle_challenge(cx);
-    case profile::Service::Callbacks1:
-    case profile::Service::Callbacks2:
-    case profile::Service::Callbacks3:
-    case profile::Service::Callbacks4:
-    case profile::Service::Callbacks5:
-    case profile::Service::Callbacks6:
+    case profile::service::callbacks_1:
+    case profile::service::callbacks_2:
+    case profile::service::callbacks_3:
+    case profile::service::callbacks_4:
+    case profile::service::callbacks_5:
+    case profile::service::callbacks_6:
         return handle_callbacks(cx);
-    case profile::Service::Records1:
-    case profile::Service::Records2:
+    case profile::service::records_1:
+    case profile::service::records_2:
         return handle_records(cx);
     default:
         return true;
     }
 }
 
-bool needs_report(profile::Service s, detlog::DetKind& out) {
-    if (s == profile::Service::Challenge1) {
-        out = detlog::DetKind::ChallengeFail;
+bool needs_report(profile::service s, detlog::det_kind& out) {
+    if (s == profile::service::challenge_1) {
+        out = detlog::det_kind::challenge_fail;
         return true;
     }
     switch (s) {
-    case profile::Service::Callbacks1:
-    case profile::Service::Callbacks2:
-    case profile::Service::Callbacks3:
-    case profile::Service::Callbacks4:
-    case profile::Service::Callbacks5:
-    case profile::Service::Callbacks6:
-        out = detlog::DetKind::CallbackMiss;
+    case profile::service::callbacks_1:
+    case profile::service::callbacks_2:
+    case profile::service::callbacks_3:
+    case profile::service::callbacks_4:
+    case profile::service::callbacks_5:
+    case profile::service::callbacks_6:
+        out = detlog::det_kind::callback_miss;
         return true;
     default:
         return false;
@@ -226,12 +226,12 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
 
     uint64_t ret = read_u64(cx->Rsp);
     uint64_t base = reinterpret_cast<uintptr_t>(state::base());
-    uint64_t lo = base + profile::TEXT_RVA;
-    uint64_t hi = base + profile::TEXT_MAP;
-    if (ret < lo || ret + sizeof(FAULT_PROLOG) > hi) {
+    uint64_t lo = base + offsets::image::text_rva;
+    uint64_t hi = base + offsets::image::text_map;
+    if (ret < lo || ret + sizeof(offsets::services::fault_prolog) > hi) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if (std::memcmp(reinterpret_cast<const void*>(ret), FAULT_PROLOG, sizeof(FAULT_PROLOG)) != 0) {
+    if (std::memcmp(reinterpret_cast<const void*>(ret), offsets::services::fault_prolog, sizeof(offsets::services::fault_prolog)) != 0) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
@@ -240,8 +240,8 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
     uint64_t phi = g_probe_hi.load(std::memory_order_acquire);
     bool probing = (plo != 0 && cx->Rsp >= plo && cx->Rsp < phi);
 
-    for (size_t i = 0; i < profile::RULE_COUNT; ++i) {
-        const auto& rule = profile::RULES[i];
+    for (size_t i = 0; i < profile::rule_count; ++i) {
+        const auto& rule = profile::rules[i];
         uint64_t fkey = static_cast<uint64_t>(static_cast<int64_t>(rule.fault));
         if (fault != fkey || ret_rva != rule.ret_rva) continue;
         if (rule.rcx_required && cx->Rcx != rule.rcx_match) continue;
@@ -256,16 +256,16 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
             g_first_us[i].compare_exchange_strong(zero, us, std::memory_order_acq_rel, std::memory_order_relaxed);
         }
 
-        bool ok = dispatch_svc(cx, rule.service);
+        bool ok = dispatch_svc(cx, rule.service_id);
         if (probing) {
             g_probe_ok.store(ok ? 1u : 0u, std::memory_order_release);
         }
-        detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ServiceStub, detlog::DetVerdict::Observed,
+        detlog::det(detlog::det_source::hyperion, detlog::det_kind::service_stub, detlog::det_verdict::observed,
                     static_cast<uintptr_t>(base + ret_rva), fkey, rule.ret_rva, cx->Rcx, ok ? 1 : 0);
         if (!ok) {
-            detlog::DetKind k{};
-            if (needs_report(rule.service, k)) {
-                detlog::det(detlog::DetSource::Emulator, k, detlog::DetVerdict::Suspicious,
+            detlog::det_kind k{};
+            if (needs_report(rule.service_id, k)) {
+                detlog::det(detlog::det_source::emulator, k, detlog::det_verdict::suspicious,
                             static_cast<uintptr_t>(base + ret_rva), fkey, rule.ret_rva, 0, 0);
             }
         }
@@ -277,7 +277,7 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
 
     int64_t sfault = static_cast<int64_t>(fault);
     if (sfault >= -64 && sfault <= -1) {
-        detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ServiceUnknown, detlog::DetVerdict::Suspicious,
+        detlog::det(detlog::det_source::hyperion, detlog::det_kind::service_unknown, detlog::det_verdict::suspicious,
                     static_cast<uintptr_t>(base + ret_rva), fault, ret_rva, 0, 0);
         cx->Rax = 0;
         cx->Rip = read_u64(cx->Rsp);
@@ -287,40 +287,40 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-enum class Expect {
-    Ack,
-    Callbacks,
-    Banner,
-    Challenge,
-    Timing,
-    Records
+enum class expect {
+    ack,
+    callbacks,
+    banner,
+    challenge,
+    timing,
+    records
 };
 
-bool probe_verified(Expect exp, const uint8_t* args, const uint32_t* len_slot) {
+bool probe_verified(expect exp, const uint8_t* args, const uint32_t* len_slot) {
     switch (exp) {
-    case Expect::Ack:
+    case expect::ack:
         return true;
-    case Expect::Callbacks:
+    case expect::callbacks:
         return read_u32(reinterpret_cast<uintptr_t>(args)) == 2 && read_u64(reinterpret_cast<uintptr_t>(args) + 8) != 0;
-    case Expect::Banner:
-        return std::memcmp(args + 0x20, "Copyright", 9) == 0;
-    case Expect::Challenge:
-        if (*len_slot != CHALLENGE_CAP) return false;
+    case expect::banner:
+        return std::memcmp(args + offsets::services::banner_offset, "Copyright", 9) == 0;
+    case expect::challenge:
+        if (*len_slot != offsets::challenge::cap) return false;
         for (size_t i = 0; i < 32; ++i) {
             if (args[i] != 0) return true;
         }
         return false;
-    case Expect::Timing: {
+    case expect::timing: {
         const auto* ds = reinterpret_cast<const uint64_t*>(args);
         return ds[0] != 0 && ds[1] == ds[2] && ds[3] == ds[4] && ds[1] <= ds[3] && ds[3] <= ds[5];
     }
-    case Expect::Records:
+    case expect::records:
         return *len_slot == 0;
     }
     return false;
 }
 
-} // namespace
+}
 
 bool hash(const uint8_t* input, size_t len, uint8_t out[32]) {
     void* alg = state::hash();
@@ -337,7 +337,7 @@ bool hash(const uint8_t* input, size_t len, uint8_t out[32]) {
 }
 
 bool install() {
-    if (profile::RULE_COUNT > 32) return false;
+    if (profile::rule_count > 32) return false;
     if (state::veh()) return true;
     void* handle = AddVectoredExceptionHandler(1, veh_filter);
     if (!handle) return false;
@@ -365,32 +365,32 @@ void coverage_log(const char* tag) {
     uint32_t probe = g_probe_mask.load(std::memory_order_acquire);
     int seen = __popcnt(mask);
     int probed = __popcnt(probe);
-    detlog::trace_fmt("%s: svc client=%d/%zu hits=%u mask=0x%08x", tag, seen, profile::RULE_COUNT, hits, mask);
-    detlog::trace_fmt("%s: svc self=%d/%zu mask=0x%08x", tag, probed, profile::RULE_COUNT, probe);
+    detlog::trace_fmt("%s: svc client=%d/%zu hits=%u mask=0x%08x", tag, seen, profile::rule_count, hits, mask);
+    detlog::trace_fmt("%s: svc self=%d/%zu mask=0x%08x", tag, probed, profile::rule_count, probe);
     uint32_t prev = g_reported.exchange(mask, std::memory_order_acq_rel);
     uint32_t fresh = mask & ~prev;
-    for (size_t i = 0; i < profile::RULE_COUNT; ++i) {
+    for (size_t i = 0; i < profile::rule_count; ++i) {
         if (fresh & (1u << i)) {
-            detlog::trace_fmt("%s: svc new %zu %s at=%llums", tag, i, profile::service_name(profile::RULES[i].service),
+            detlog::trace_fmt("%s: svc new %zu %s at=%llums", tag, i, profile::service_name(profile::rules[i].service_id),
                               static_cast<unsigned long long>(g_first_us[i].load(std::memory_order_acquire) / 1000));
         }
     }
     if (std::strcmp(tag, "boot") == 0) {
-        for (size_t i = 0; i < profile::RULE_COUNT; ++i) {
+        for (size_t i = 0; i < profile::rule_count; ++i) {
             if ((mask & (1u << i)) == 0) {
                 detlog::trace_fmt("%s: svc idle %zu %s fault=%d ret=0x%08X", tag, i,
-                                  profile::service_name(profile::RULES[i].service), profile::RULES[i].fault,
-                                  profile::RULES[i].ret_rva);
+                                  profile::service_name(profile::rules[i].service_id), profile::rules[i].fault,
+                                  profile::rules[i].ret_rva);
             }
         }
     }
 }
 
 void self_test(uint32_t& probe_mask, uint32_t& fails) {
-    constexpr size_t PROBE_FRAME = 0x200;
-    constexpr size_t PROBE_ARGS = 0x1000;
-    constexpr size_t PROBE_LEN = 0x1800;
-    constexpr size_t PROBE_SIZE = 0x2000;
+    constexpr size_t probe_frame_size = 0x200;
+    constexpr size_t probe_args = 0x1000;
+    constexpr size_t probe_len = 0x1800;
+    constexpr size_t probe_size = 0x2000;
 
     uint64_t base = reinterpret_cast<uintptr_t>(state::base());
     if (base == 0) {
@@ -398,7 +398,7 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
         fails = 0;
         return;
     }
-    auto* region = static_cast<uint8_t*>(VirtualAlloc(nullptr, PROBE_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto* region = static_cast<uint8_t*>(VirtualAlloc(nullptr, probe_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!region) {
         probe_mask = 0;
         fails = 0;
@@ -406,12 +406,12 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
     }
 
     uint8_t* frame = region;
-    uint8_t* args = region + PROBE_ARGS;
-    auto* len_slot = reinterpret_cast<uint32_t*>(region + PROBE_LEN);
+    uint8_t* args = region + probe_args;
+    auto* len_slot = reinterpret_cast<uint32_t*>(region + probe_len);
     fails = 0;
 
-    for (size_t i = 0; i < profile::RULE_COUNT; ++i) {
-        const auto& rule = profile::RULES[i];
+    for (size_t i = 0; i < profile::rule_count; ++i) {
+        const auto& rule = profile::rules[i];
         uint64_t ret = base + rule.ret_rva;
         const auto* tail = reinterpret_cast<const uint8_t*>(ret + 7);
         if (tail[0] != 0x48 || tail[1] != 0x83 || tail[2] != 0xC4 || tail[4] != 0xC3) {
@@ -419,57 +419,57 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
             continue;
         }
         size_t epilogue = tail[3];
-        std::memset(frame, 0, PROBE_FRAME);
+        std::memset(frame, 0, probe_frame_size);
         std::memset(args, 0, 0x400);
         *len_slot = 0xFFFFFFFFu;
         write_u64(reinterpret_cast<uintptr_t>(frame), ret);
         write_u64(reinterpret_cast<uintptr_t>(frame + 8 + epilogue),
                   reinterpret_cast<uintptr_t>(&emu_probe_trampoline));
 
-        ProbeFrame cx{};
+        probe_frame cx{};
         cx.rcx = rule.rcx_match;
         cx.rsp = reinterpret_cast<uintptr_t>(frame);
         cx.target = static_cast<uint64_t>(static_cast<int64_t>(rule.fault));
-        Expect exp = Expect::Ack;
+        expect exp = expect::ack;
 
-        switch (rule.service) {
-        case profile::Service::Callbacks1:
-        case profile::Service::Callbacks2:
-        case profile::Service::Callbacks3:
-        case profile::Service::Callbacks4:
-        case profile::Service::Callbacks5:
-        case profile::Service::Callbacks6:
+        switch (rule.service_id) {
+        case profile::service::callbacks_1:
+        case profile::service::callbacks_2:
+        case profile::service::callbacks_3:
+        case profile::service::callbacks_4:
+        case profile::service::callbacks_5:
+        case profile::service::callbacks_6:
             cx.rcx = reinterpret_cast<uintptr_t>(args);
             cx.rdx = 0x18;
-            exp = Expect::Callbacks;
+            exp = expect::callbacks;
             break;
-        case profile::Service::Notice1:
+        case profile::service::notice_1:
             cx.rcx = reinterpret_cast<uintptr_t>(args);
-            exp = Expect::Banner;
+            exp = expect::banner;
             break;
-        case profile::Service::Challenge1:
+        case profile::service::challenge_1:
             cx.r9 = reinterpret_cast<uintptr_t>(args);
-            write_u32(reinterpret_cast<uintptr_t>(frame + 0x28), CHALLENGE_CAP);
-            write_u64(reinterpret_cast<uintptr_t>(frame + 0x30), reinterpret_cast<uintptr_t>(len_slot));
-            exp = Expect::Challenge;
+            write_u32(reinterpret_cast<uintptr_t>(frame + offsets::challenge::rsp_cap_offset), offsets::challenge::cap);
+            write_u64(reinterpret_cast<uintptr_t>(frame + offsets::challenge::rsp_len_offset), reinterpret_cast<uintptr_t>(len_slot));
+            exp = expect::challenge;
             break;
-        case profile::Service::Timing1:
+        case profile::service::timing_1:
             cx.rcx = reinterpret_cast<uintptr_t>(args);
-            exp = Expect::Timing;
+            exp = expect::timing;
             break;
-        case profile::Service::Records1:
-        case profile::Service::Records2:
+        case profile::service::records_1:
+        case profile::service::records_2:
             cx.rdx = 0x40;
             cx.r8 = 0x120;
-            write_u64(reinterpret_cast<uintptr_t>(frame + 0x30), reinterpret_cast<uintptr_t>(len_slot));
-            exp = Expect::Records;
+            write_u64(reinterpret_cast<uintptr_t>(frame + offsets::challenge::rsp_len_offset), reinterpret_cast<uintptr_t>(len_slot));
+            exp = expect::records;
             break;
         default:
             break;
         }
 
         g_probe_lo.store(reinterpret_cast<uintptr_t>(frame), std::memory_order_release);
-        g_probe_hi.store(reinterpret_cast<uintptr_t>(frame) + PROBE_FRAME, std::memory_order_release);
+        g_probe_hi.store(reinterpret_cast<uintptr_t>(frame) + probe_frame_size, std::memory_order_release);
         g_probe_ok.store(UINT32_MAX, std::memory_order_release);
         emu_probe_dispatch(&cx);
         g_probe_lo.store(0, std::memory_order_release);
@@ -486,7 +486,7 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
 }
 
 LONG run_veh_test(uint64_t fault, uint64_t ret_rva, uint8_t* ret_site, uint64_t* stack, CONTEXT* cx) {
-    std::memcpy(ret_site, FAULT_PROLOG, sizeof(FAULT_PROLOG));
+    std::memcpy(ret_site, offsets::services::fault_prolog, sizeof(offsets::services::fault_prolog));
     *stack = reinterpret_cast<uintptr_t>(ret_site);
     cx->Rsp = reinterpret_cast<uintptr_t>(stack);
     EXCEPTION_RECORD rec{};
@@ -497,4 +497,4 @@ LONG run_veh_test(uint64_t fault, uint64_t ret_rva, uint8_t* ret_site, uint64_t*
     return veh_filter(&ep);
 }
 
-} // namespace services
+}

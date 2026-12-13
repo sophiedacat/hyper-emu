@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Validate emulator-cpp profile constants against assets/payload.zst and built DLL."""
+
 from __future__ import annotations
 
 import hashlib
@@ -22,6 +21,7 @@ def parse_profile(hpp_text: str) -> dict[str, str]:
 
 def main() -> int:
     cpp_root = Path(__file__).resolve().parent.parent
+    offsets_path = cpp_root / "include" / "offsets.hxx"
     hpp_path = cpp_root / "include" / "profile.hpp"
     cpp_path = cpp_root / "src" / "profile.cpp"
     zst_path = cpp_root / "assets" / "payload.zst"
@@ -42,23 +42,24 @@ def main() -> int:
         fails += 1
         print(f"FAIL  {msg}")
 
-    if not hpp_path.is_file() or not cpp_path.is_file():
-        fail("profile.hpp or profile.cpp missing")
+    if not offsets_path.is_file() or not hpp_path.is_file() or not cpp_path.is_file():
+        fail("offsets.hxx or profile.hpp or profile.cpp missing")
         return 1
 
     prof = parse_profile(hpp_path.read_text(encoding="utf-8"))
-    text_map = int(prof["TEXT_MAP"], 0)
-    text_vsize = int(prof["TEXT_VSIZE"], 0)
-    unwind_count = int(prof["UNWIND_COUNT"], 0)
+    prof.update(parse_profile(offsets_path.read_text(encoding="utf-8")))
+    text_map = int(prof["text_map"], 0)
+    text_vsize = int(prof["text_vsize"], 0)
+    unwind_count = int(prof["unwind_count"], 0)
     payload_size = text_map + 8 + unwind_count * 12
-    expected_sha = prof["PAYLOAD_RESTORE_SHA256"]
+    expected_sha = prof["payload_restore_sha256"]
 
     if rc_path.is_file():
         rc_text = rc_path.read_text(encoding="utf-8")
-        if prof["CLIENT_BUILD"] in rc_text:
-            ok(f"version.rc matches CLIENT_BUILD {prof['CLIENT_BUILD']}")
+        if prof["client_build"] in rc_text:
+            ok(f"version.rc matches client_build {prof['client_build']}")
         else:
-            fail(f"version.rc missing CLIENT_BUILD {prof['CLIENT_BUILD']}")
+            fail(f"version.rc missing client_build {prof['client_build']}")
 
     if zst_path.is_file():
         dctx = zstd.ZstdDecompressor()
