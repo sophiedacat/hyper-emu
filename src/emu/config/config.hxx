@@ -6,7 +6,7 @@ namespace config {
 
 	inline constexpr bool debug_log		   = false;
 	inline constexpr bool observe		   = false;
-	inline constexpr bool debug_console	   = false;
+	inline constexpr bool debug_console	   = true;
 	inline constexpr bool rotate_hwid	   = true;
 	inline constexpr bool tls_enable	   = true;
 	inline constexpr bool mux_write		   = false;

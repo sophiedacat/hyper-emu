@@ -1,5 +1,6 @@
 param(
     [switch]$test,
+    [switch]$dumpr,
     [switch]$clean
 )
 
@@ -13,7 +14,7 @@ if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
 Push-Location $PSScriptRoot
 try {
-    $target = if ($clean) { "clean" } elseif ($test) { "all test" } else { "all" }
+    $target = if ($clean) { "clean" } elseif ($dumpr) { "dumpr" } elseif ($test) { "all test" } else { "all" }
     cmd.exe /c "`"$vcvars`" >nul && nmake /nologo $target"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {

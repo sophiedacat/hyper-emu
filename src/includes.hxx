@@ -30,4 +30,5 @@
 #include "emu/services/services.hxx"
 #include "emu/violation/violation.hxx"
 #include "diagnostics/detlog/detlog.hxx"
+#include "diagnostics/logger/logger.hxx"
 #include "zstd/zstd.hxx"

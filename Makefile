@@ -7,12 +7,14 @@ out_dir = build
 obj_dir = $(out_dir)\obj
 dll = $(out_dir)\RobloxPlayerBeta.dll
 test_exe = $(out_dir)\emulator_tests.exe
+dumpr_exe = $(out_dir)\dumpr.exe
 
 cxxflags = /nologo /std:c++20 /O2 /MT /EHsc /W4 /WX- /Oy- /D_CRT_SECURE_NO_WARNINGS /Isrc /Ideps
 libs = kernel32.lib user32.lib advapi32.lib bcrypt.lib iphlpapi.lib ws2_32.lib
 
 headers = \
 	src\includes.hxx \
+	src\diagnostics\logger\logger.hxx \
 	src\emu\config\config.hxx \
 	src\diagnostics\detlog\detlog.hxx \
 	src\emu\hooks\hooks.hxx \
@@ -47,7 +49,9 @@ core_objs = \
 dll_objs = $(core_objs) $(obj_dir)\entrypoint.obj
 res_file = $(obj_dir)\resources.res
 
-all: dirs $(dll)
+all: dirs $(dll) $(dumpr_exe)
+
+dumpr: dirs $(dumpr_exe)
 
 dirs:
 	@if not exist "$(out_dir)" mkdir "$(out_dir)"
@@ -92,8 +96,25 @@ $(obj_dir)\violation.obj: src\emu\violation\violation.cxx $(headers)
 $(obj_dir)\entrypoint.obj: src\entrypoint.cxx $(headers)
 	$(cxx) $(cxxflags) /c src\entrypoint.cxx /Fo"$(obj_dir)\entrypoint.obj"
 
-$(obj_dir)\probe_asm.obj: src\emu\probe_asm\probe_asm.asm
-	$(as) /nologo /c /Fo"$(obj_dir)\probe_asm.obj" src\emu\probe_asm\probe_asm.asm
+$(obj_dir)\probe_asm.obj: src\emu\asm\probe_asm.asm
+	$(as) /nologo /c /Fo"$(obj_dir)\probe_asm.obj" src\emu\asm\probe_asm.asm
+
+dumpr_headers = dumpr\includes.hxx dumpr\hyperion\discovery\discovery.hxx dumpr\hyperion\image\image.hxx dumpr\hyperion\process\process.hxx
+
+$(obj_dir)\dumpr_discovery.obj: dumpr\hyperion\discovery\discovery.cxx $(dumpr_headers)
+	$(cxx) /Idumpr $(cxxflags) /c dumpr\hyperion\discovery\discovery.cxx /Fo"$(obj_dir)\dumpr_discovery.obj"
+
+$(obj_dir)\dumpr_image.obj: dumpr\hyperion\image\image.cxx $(dumpr_headers)
+	$(cxx) /Idumpr $(cxxflags) /c dumpr\hyperion\image\image.cxx /Fo"$(obj_dir)\dumpr_image.obj"
+
+$(obj_dir)\dumpr_process.obj: dumpr\hyperion\process\process.cxx $(dumpr_headers)
+	$(cxx) /Idumpr $(cxxflags) /c dumpr\hyperion\process\process.cxx /Fo"$(obj_dir)\dumpr_process.obj"
+
+$(obj_dir)\dumpr_main.obj: dumpr\dump.cxx $(dumpr_headers)
+	$(cxx) /Idumpr $(cxxflags) /c dumpr\dump.cxx /Fo"$(obj_dir)\dumpr_main.obj"
+
+$(dumpr_exe): $(obj_dir)\dumpr_main.obj $(obj_dir)\dumpr_process.obj $(obj_dir)\dumpr_image.obj $(obj_dir)\dumpr_discovery.obj
+	$(ld) /nologo /OUT:"$(dumpr_exe)" $(obj_dir)\dumpr_main.obj $(obj_dir)\dumpr_process.obj $(obj_dir)\dumpr_image.obj $(obj_dir)\dumpr_discovery.obj kernel32.lib
 
 $(res_file): res\resources.rc res\version.rc assets\payload.zst
 	$(rc) /nologo /fo"$(res_file)" res\resources.rc
@@ -101,8 +122,15 @@ $(res_file): res\resources.rc res\version.rc assets\payload.zst
 $(dll): $(dll_objs) $(res_file)
 	$(ld) /nologo /DLL /OUT:"$(dll)" $(dll_objs) $(res_file) $(libs)
 
-test: dirs $(test_exe)
+test: dirs $(test_exe) $(out_dir)\dumpr_tests.exe
 	"$(test_exe)"
+	"$(out_dir)\dumpr_tests.exe"
+
+$(obj_dir)\dumpr_test.obj: tests\dumpr_test.cxx $(dumpr_headers)
+	$(cxx) /Idumpr $(cxxflags) /c tests\dumpr_test.cxx /Fo"$(obj_dir)\dumpr_test.obj"
+
+$(out_dir)\dumpr_tests.exe: $(obj_dir)\dumpr_test.obj $(obj_dir)\dumpr_image.obj $(obj_dir)\dumpr_discovery.obj
+	$(ld) /nologo /OUT:"$(out_dir)\dumpr_tests.exe" $(obj_dir)\dumpr_test.obj $(obj_dir)\dumpr_image.obj $(obj_dir)\dumpr_discovery.obj
 
 $(obj_dir)\test_main.obj: tests\test_main.cxx $(headers)
 	$(cxx) $(cxxflags) /c tests\test_main.cxx /Fo"$(obj_dir)\test_main.obj"

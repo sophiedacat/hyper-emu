@@ -5,13 +5,6 @@ extern "C" {
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 	switch (reason) {
 	case DLL_PROCESS_ATTACH: {
-		if (config::debug_console) {
-			AllocConsole();
-			FILE* fp = nullptr;
-			freopen_s(&fp, "CONOUT$", "w", stdout);
-			freopen_s(&fp, "CONOUT$", "w", stderr);
-			freopen_s(&fp, "CONIN$", "r", stdin);
-		}
 		state::set_self(instance);
 		DisableThreadLibraryCalls(instance);
 		auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
