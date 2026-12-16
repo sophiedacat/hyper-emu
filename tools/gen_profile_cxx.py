@@ -249,6 +249,13 @@ def parse_profile_rs(text: str) -> dict:
     }
 
 
+def normalize_hex(text: str) -> str:
+    parts = re.split(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')", text)
+    for index in range(0, len(parts), 2):
+        parts[index] = re.sub(r"\b0x([0-9a-fA-F]+)\b", lambda match: f"0x{int(match.group(1), 16):X}", parts[index])
+    return "".join(parts)
+
+
 def emit_cxx(data: dict, offsets_path: Path, out_hxx: Path, out_cxx: Path, rc_path: Path) -> None:
     if len(data["challenge"]) != 128:
         raise ValueError("challenge must contain exactly 128 bytes")
@@ -546,10 +553,10 @@ def emit_cxx(data: dict, offsets_path: Path, out_hxx: Path, out_cxx: Path, rc_pa
         "",
     ])
     offsets_path.parent.mkdir(parents=True, exist_ok=True)
-    offsets_path.write_text("\n".join(offsets_lines), encoding="utf-8")
+    offsets_path.write_text(normalize_hex("\n".join(offsets_lines)), encoding="utf-8")
     out_hxx.parent.mkdir(parents=True, exist_ok=True)
     out_hxx.write_text("\n".join(hxx_lines), encoding="utf-8")
-    out_cxx.write_text("\n".join(cxx_lines), encoding="utf-8")
+    out_cxx.write_text(normalize_hex("\n".join(cxx_lines)), encoding="utf-8")
     formatter = shutil.which("clang-format")
     style_path = Path(__file__).resolve().parent.parent / ".clang-format"
     if formatter and style_path.is_file():

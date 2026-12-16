@@ -89,6 +89,8 @@ class generator_tests(unittest.TestCase):
             header = project / "src" / "emu" / "profile" / "profile.hxx"
             source = project / "src" / "emu" / "profile" / "profile.cxx"
             self.assertTrue(offsets.is_file())
+            self.assertNotRegex(offsets.read_text(encoding="utf-8"), r"\b0x0[0-9A-Fa-f]+\b")
+            self.assertNotRegex(source.read_text(encoding="utf-8"), r"\b0x0[0-9A-Fa-f]+\b")
             self.assertTrue(header.is_file())
             self.assertTrue(source.is_file())
             self.assertIn('service::callbacks_1', source.read_text(encoding="utf-8"))
@@ -127,7 +129,7 @@ class generator_tests(unittest.TestCase):
             gen_profile_cxx.emit_cxx(data, offsets, header, cpp, rc)
             self.assertIn("namespace imports", offsets.read_text(encoding="utf-8"))
             device_io = next((rva for _, symbol, rva in imports if symbol == "DeviceIoControl"), "0x00000000")
-            self.assertIn(f"device_io_rva = {device_io}", offsets.read_text(encoding="utf-8"))
+            self.assertRegex(offsets.read_text(encoding="utf-8"), rf"device_io_rva\s*=\s*0x{int(device_io, 16):X}\b")
             self.assertIn("service service_id;", header.read_text(encoding="utf-8"))
             self.assertIn('"1.2.3.4"', rc.read_text(encoding="utf-8"))
             generated = cpp.read_text(encoding="utf-8")

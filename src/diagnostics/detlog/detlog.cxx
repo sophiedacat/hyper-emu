@@ -424,14 +424,16 @@ namespace detlog {
 	}
 
 	void trace(const char* text) {
-		if (!enabled() || !text) return;
+		if (!text) return;
+		if (config::debug_console) moonlight::log().print("%s", text);
+		if (!enabled()) return;
 		size_t len		 = 0;
 		const wchar_t* d = state::dir(len);
 		write_trace_impl(d, len, text);
 	}
 
 	void trace_fmt(const char* fmt, ...) {
-		if (!enabled() || !fmt) return;
+		if ((!enabled() && !config::debug_console) || !fmt) return;
 		char buf[512];
 		va_list ap;
 		va_start(ap, fmt);
@@ -442,6 +444,7 @@ namespace detlog {
 
 	void fatal(const char* text) {
 		if (!text) return;
+		if (config::debug_console) moonlight::log().warn("%s", text);
 		if (g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) { FlushFileBuffers(g_sink.log); }
 		size_t len		 = 0;
 		const wchar_t* d = state::dir(len);
@@ -674,113 +677,13 @@ namespace detlog {
 		CloseHandle(h);
 	}
 
-	void render_console(HANDLE con_out, const char* notice) {
-		if (!con_out || con_out == INVALID_HANDLE_VALUE) return;
-
-		char user[64]{}, disp[64]{}, uid[32]{};
-		read_roblox_user(user, sizeof(user), disp, sizeof(disp), uid, sizeof(uid));
-
-		char mod_utf8[MAX_PATH]{};
-		format_module_utf8(mod_utf8, sizeof(mod_utf8));
-
-		const char* seed_mode = config::has_hwid_seed ? "profile" : (config::rotate_hwid ? "random" : "stable");
-
-		violation::snapshot_data vs{};
-		violation::snapshot(vs);
-		stats st_det{};
-		det_stats(st_det);
-		uint32_t svc_mask = 0, svc_hits = 0;
-		services::coverage(svc_mask, svc_hits);
-
-		const char* v_stat	   = eval_status(st_det, vs);
-		const char* stat_color = (std::strcmp(v_stat, "CLEAN") == 0) ? "\x1b[32m" : "\x1b[31m";
-
-		uint64_t up_s = boot_ms() / 1000;
-		char text[3072]{};
-		int len = std::snprintf(
-			text, sizeof(text),
-			"\x1b[2J\x1b[H"
-			"  [session]   build: %s | pid: %lu | uptime: %llus\r\n"
-			"  [user]      name: %s (%s) | id: %s\r\n"
-			"  [hwid]      seed: 0x%08X (%s) | rand_hwid=%s rand_id=%s rot=%s\r\n"
-			"  [stealth]   stealth=%s tls=%s viol=%s mux=%s | mod: %s [%s]\r\n"
-			"\r\n"
-			"  [status]    stat: %s%s\x1b[0m | heat: %u | susp: %u | conf: %u\r\n"
-			"  [luau]      ctx: %s | req_bypass: %u | mode: 0x%X | mask: 0x%X\r\n"
-			"              flags: [0x%08X, 0x%08X] | fixes: %u\r\n"
-			"  [hyperion]  svc_rules: %u/%zu (mask=0x%X) | svc_evt: %u | blocked: %u\r\n"
-			"  [probes]    total: %u | dbg: %u | mem: %u | mod: %u | thr/stk: %u\r\n"
-			"              time: %u | hwid: %u | rate_drop: %u\r\n"
-			"  [last]      %s/%s/%s (rva=0x%llX)\r\n"
-			"\r\n"
-			"  [R] Refresh   [S] Save emu_status.txt   [Q] Close Console\r\n"
-			"%s%s",
-			profile::client_build, GetCurrentProcessId(), static_cast<unsigned long long>(up_s), user, disp, uid, state::seed(), seed_mode,
-			config::rand_hwid ? "on" : "off", config::rand_id ? "on" : "off", config::rotate_hwid ? "on" : "off", config::stealth ? "on" : "off",
-			config::tls_enable ? "on" : "off", config::violation_enable ? "on" : "off", config::mux_write ? "on" : "off", mod_utf8, g_mod_status, stat_color,
-			v_stat, det_heat(), st_det.suspicious, st_det.confirmed, vs.ctx_found ? "active" : "waiting", vs.require_bypass, vs.state_mode, vs.ping_mask,
-			vs.lua_flags[0], vs.lua_flags[1], vs.fixes_applied, svc_hits, profile::rule_count, svc_mask, st_det.svc_events, st_det.self_seen, st_det.total,
-			st_det.debug_checks, st_det.mem_scans, st_det.mod_enums, st_det.thread_stack, st_det.timing_probes, st_det.hwid_reads, det_rate_drop(),
-			source_name(st_det.last_source), kind_name(st_det.last_kind), verdict_name(st_det.last_verdict), static_cast<unsigned long long>(st_det.last_rva),
-			(notice && notice[0]) ? "  Status: " : "", (notice && notice[0]) ? notice : "");
-		if (len > 0) {
-			DWORD written = 0;
-			WriteConsoleA(con_out, text, static_cast<DWORD>(len), &written, nullptr);
-		}
-	}
-
 	DWORD WINAPI console_thread(LPVOID) {
 		state::add_hidden_tid(GetCurrentThreadId());
-		if (!GetConsoleWindow()) { AllocConsole(); }
-		SetConsoleTitleW(L"ezanism on discord");
-		HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-		HANDLE con_in  = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-		if (con_out != INVALID_HANDLE_VALUE) {
-			DWORD mode = 0;
-			if (GetConsoleMode(con_out, &mode)) { SetConsoleMode(con_out, mode | 0x0004); }
-		}
-		if (con_in != INVALID_HANDLE_VALUE) { SetConsoleMode(con_in, 0x0080); }
-
-		const char* notice = "";
-		while (!g_console_stop.load(std::memory_order_acquire)) {
-			render_console(con_out, notice);
-			notice = "";
-
-			for (int i = 0; i < 15 && !g_console_stop.load(std::memory_order_acquire); ++i) {
-				if (con_in != INVALID_HANDLE_VALUE) {
-					DWORD avail = 0;
-					while (GetNumberOfConsoleInputEvents(con_in, &avail) && avail > 0) {
-						INPUT_RECORD rec{};
-						DWORD read = 0;
-						if (!ReadConsoleInputW(con_in, &rec, 1, &read) || read == 0) break;
-						if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
-							wchar_t ch = rec.Event.KeyEvent.uChar.UnicodeChar;
-							WORD vk	   = rec.Event.KeyEvent.wVirtualKeyCode;
-							if (ch == L'q' || ch == L'Q' || vk == 'Q') {
-								g_console_stop.store(true, std::memory_order_release);
-								break;
-							}
-							if (ch == L'r' || ch == L'R' || vk == 'R') {
-								notice = "Refreshed.\r\n";
-								i	   = 15;
-								break;
-							}
-							if (ch == L's' || ch == L'S' || vk == 'S') {
-								write_status("OK", 0, "manual snapshot");
-								notice = "Saved emu_status.txt.\r\n";
-								i	   = 15;
-								break;
-							}
-						}
-					}
-				}
-				Sleep(100);
-			}
-		}
-
-		if (con_out != INVALID_HANDLE_VALUE) CloseHandle(con_out);
-		if (con_in != INVALID_HANDLE_VALUE) CloseHandle(con_in);
-		FreeConsole();
+		if (!moonlight::log().init()) return 1;
+		moonlight::log().print("emulator console started");
+		while (!g_console_stop.load(std::memory_order_acquire))
+			Sleep(100);
+		moonlight::log().shutdown();
 		return 0;
 	}
 
